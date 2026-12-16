@@ -1,14 +1,37 @@
 import { DEFAULT_CONFIG } from '../../app/defaults';
+import type {
+    AppConfig,
+    ControllerAction,
+    ControllerSnapshot,
+    LocaleSetting,
+    ResolvedLocale,
+    RouteId,
+    TranscriptTurn,
+} from '../../app/types';
+import type { Surface } from '../runtime';
 import { translator } from '../translators.js';
 import { locale } from '../i18n.js';
-import { saveSession } from './commands.js';
-import { readJson, writeJson } from './storage.js';
+import { readyEngines } from './keys';
+import { saveSession } from './sessions';
+import { readJson, writeJson } from './storage';
 
-const subscribers = new Map();
-let controllerState;
-let timers = [];
+type Command = Extract<ControllerAction, { type: 'translation' }>['command'];
+type PreviewRoute = Omit<ControllerSnapshot['routes'][RouteId], 'turns'> & {
+    /** `elapsed` places a turn in the saved session, as the Rust journal's clock does. */
+    turns: Array<TranscriptTurn & { elapsed: number }>;
+};
+/** The snapshot every surface is sent, plus what only the preview needs to remember. */
+export interface PreviewState extends Omit<ControllerSnapshot, 'routes'> {
+    routes: Record<RouteId, PreviewRoute>;
+    startedAt?: string;
+}
+type Handler = (snapshot: ControllerSnapshot) => void;
 
-export async function subscribeController(surface, handler) {
+const subscribers = new Map<Surface, Handler>();
+let controllerState: PreviewState | undefined;
+let timers: number[] = [];
+
+export async function subscribeController(surface: Surface, handler: Handler) {
     subscribers.set(surface, handler);
     handler(structuredClone(snapshot()));
     // `?autostart` lets scripts/record-demo.mjs open the overlay straight into the demo.
@@ -30,7 +53,7 @@ const demoFailure = () => demoParams().get('fail');
 const demoSpeed = () => Number(demoParams().get('speed')) || 1;
 let autostarted = false;
 
-export async function sendControllerAction(request) {
+export async function sendControllerAction(request: ControllerAction) {
     const state = snapshot();
     switch (request.type) {
         case 'toggleOverlay':
@@ -68,7 +91,7 @@ export async function sendControllerAction(request) {
             break;
         case 'locale':
             state.preferredLocale = request.locale;
-            state.locale = request.locale === 'auto' ? locale() : request.locale;
+            state.locale = resolved(request.locale);
             break;
         case 'capture':
             updateCapture(state, request.bundleId);
@@ -85,8 +108,10 @@ export async function sendControllerAction(request) {
         case 'translation':
             setTranslation(request.command);
             return;
-        default:
+        case 'exit':
             break;
+        default:
+            request satisfies never;
     }
     persistConfig(state);
     broadcast();
@@ -100,10 +125,26 @@ const CAPTURE = {
     microphones: ['MacBook Pro Microphone', 'AirPods Pro'],
 };
 
-function snapshot() {
+const resolved = (setting: LocaleSetting) => (setting === 'auto' ? locale() : setting) as ResolvedLocale;
+
+// A workspace ID for a first visit, so Qwen's settings row has something saved to show.
+const DEMO_WORKSPACE_ID = 'llm-preview';
+
+/** The provider keys changed: readiness follows them. */
+export function keysChanged() {
+    snapshot().readyEngines = readyEngines();
+    broadcast();
+}
+
+function snapshot(): PreviewState {
     if (controllerState) return controllerState;
-    const config = readJson('overlingo-config') || structuredClone(DEFAULT_CONFIG);
-    const route = routeId => ({
+    const saved = readJson<AppConfig>('overlingo-config');
+    // A config an older preview wrote may not have the shape the app reads now.
+    const config = saved?.schemaVersion === DEFAULT_CONFIG.schemaVersion ? saved : {
+        ...structuredClone(DEFAULT_CONFIG),
+        qwen: { ...DEFAULT_CONFIG.qwen, workspaceId: DEMO_WORKSPACE_ID },
+    };
+    const route = (routeId: RouteId): PreviewRoute => ({
         config: structuredClone(config.routes[routeId]),
         state: 'stopped',
         error: '',
@@ -111,10 +152,10 @@ function snapshot() {
         draft: { original: '', translation: '' },
     });
     if (demoScene() === 'video') config.routes.microphone.enabled = false;
-    if (demoLayout()) config.overlay.layout = demoLayout();
+    config.overlay.layout = demoLayout() ?? config.overlay.layout;
     const demo = demoParams().has('autostart');
     controllerState = {
-        locale: config.locale === 'auto' ? locale() : config.locale,
+        locale: resolved(config.locale),
         preferredLocale: config.locale,
         translationState: 'stopped',
         elapsedSeconds: 0,
@@ -126,7 +167,7 @@ function snapshot() {
             : structuredClone(config.audio),
         qwen: structuredClone(config.qwen),
         capture: { capabilities: { applicationCapture: true }, applications: [], microphones: [], loading: false },
-        readyEngines: { qwen: true, openai: true },
+        readyEngines: readyEngines(),
         routes: {
             system: route('system'),
             microphone: route('microphone'),
@@ -136,7 +177,7 @@ function snapshot() {
     return controllerState;
 }
 
-function setTranslation(command) {
+function setTranslation(command: Command) {
     const state = snapshot();
     if (command === 'stop' || command === 'pause') {
         timers.forEach(clearInterval);
@@ -164,7 +205,7 @@ function setTranslation(command) {
         state.startedAt = new Date().toISOString();
         timers.push(setTimeout(() => {
             state.translationState = 'running';
-            const failing = state.routes[demoFailure()];
+            const failing: PreviewRoute | undefined = state.routes[demoFailure() as RouteId];
             if (failing) {
                 failing.state = 'failed';
                 failing.error = 'Arrearage: Access denied, please make sure your account is in good standing.';
@@ -177,7 +218,7 @@ function setTranslation(command) {
     broadcast();
 }
 
-function tickElapsed(state) {
+function tickElapsed(state: PreviewState) {
     timers.push(setInterval(() => {
         state.elapsedSeconds += 1;
         broadcast();
@@ -188,7 +229,7 @@ function tickElapsed(state) {
 const SCENE_TITLES = { meeting: 'Launch timeline sync', video: 'Lip-sync video' };
 
 // Each route picks its original from its source language and its translation from its target.
-const DEMO_SCENES = {
+const DEMO_SCENES: Record<'meeting' | 'video', Array<[RouteId, Record<string, string>]>> = {
     // A two-way meeting: the other side over system audio, the user on the microphone.
     meeting: [
         ['system', {
@@ -230,18 +271,18 @@ const DEMO_SCENES = {
 };
 
 let demoRun = 0;
-const wait = ms => new Promise(resolve => timers.push(setTimeout(resolve, ms / demoSpeed())));
-const isCjk = text => /[㐀-鿿]/.test(text);
+const wait = (ms: number) => new Promise(resolve => timers.push(setTimeout(resolve, ms / demoSpeed())));
+const isCjk = (text: string) => /[㐀-鿿]/.test(text);
 // Roughly how the providers stream: Latin text by word, CJK by short runs of characters.
-const pieces = text => (isCjk(text) ? text.match(/.{1,3}/g) : text.split(/(?<=\s)/));
+const pieces = (text: string) => (isCjk(text) ? text.match(/.{1,3}/g) ?? [] : text.split(/(?<=\s)/));
 
-async function playDemo(state) {
+async function playDemo(state: PreviewState) {
     const run = ++demoRun;
     await wait(1500);
     for (const [routeId, text] of DEMO_SCENES[demoScene()]) {
         if (run !== demoRun) return;
         const route = state.routes[routeId];
-        const speaks = language => text[language] ?? text.en;
+        const speaks = (language: string) => text[language] ?? text.en;
         const original = speaks(route.config.sourceLanguage);
         const translation = speaks(route.config.targetLanguage);
         const latin = !isCjk(original);
@@ -274,24 +315,26 @@ async function playDemo(state) {
     if (run === demoRun) document.documentElement.dataset.demoFinished = 'true';
 }
 
-function updateCapture(state, bundleId) {
-    const application = state.capture.applications.find(item => item.bundleId === bundleId);
+function updateCapture(state: PreviewState, bundleId: string) {
+    const application = state.capture.applications.find(item => item.bundleId === bundleId) ?? null;
     state.audio.system = bundleId === 'all'
         ? { scope: 'all', application: null }
         : { scope: 'application', application };
 }
 
-function persistConfig(state) {
-    writeJson('overlingo-config', {
+function persistConfig(state: PreviewState) {
+    const config: AppConfig = {
         schemaVersion: 1,
         locale: state.preferredLocale,
         audio: state.audio,
-        routes: Object.fromEntries(
-            Object.entries(state.routes).map(([id, route]) => [id, route.config]),
-        ),
+        routes: {
+            system: state.routes.system.config,
+            microphone: state.routes.microphone.config,
+        },
         overlay: state.config,
         qwen: state.qwen,
-    });
+    };
+    writeJson('overlingo-config', config);
 }
 
 function broadcast() {

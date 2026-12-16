@@ -27,7 +27,7 @@ export class HistoryState {
     async load() {
         this.loading = true;
         try {
-            this.items = await invoke('list_sessions') as SessionSummary[];
+            this.items = await invoke('list_sessions');
             if (
                 this.selected
                 && !this.items.some(session => session.id === this.selected?.id)
@@ -48,7 +48,7 @@ export class HistoryState {
         try {
             this.detail = await invoke('read_session', {
                 id: summary.id,
-            }) as SessionDetail;
+            });
         } catch (error) {
             this.deps.notify(this.deps.readableError(error), true);
         }
@@ -80,7 +80,7 @@ export class HistoryState {
                     system: this.deps.routeName('system'),
                     microphone: this.deps.routeName('microphone'),
                 },
-            }) as boolean;
+            });
             if (saved) this.deps.notify(t('exportSaved'));
         } catch {
             this.deps.notify(t('exportFailed'), true);

@@ -9,7 +9,8 @@ export type OverlayLayout = 'split' | 'merged';
 export interface RouteConfig {
     enabled: boolean;
     input: 'system' | 'microphone';
-    engine: 'qwen' | 'openai';
+    /** A provider id from the model catalog. */
+    engine: string;
     model: string;
     sourceLanguage: string;
     targetLanguage: string;
@@ -160,6 +161,24 @@ export interface SessionDetail {
     json: {
         chunks: Array<{ segments: SessionSegment[] }>;
     };
+}
+
+/**
+ * The backend commands the frontend calls by name. The app and the browser preview's fake
+ * backend are both typed by this, so neither can answer a command the other does not know.
+ */
+export interface Commands {
+    get_credential_status: { args: void; result: MaskedKeys };
+    set_provider_credential: { args: { provider: string; secret: string }; result: MaskedKeys };
+    list_sessions: { args: void; result: SessionSummary[] };
+    read_session: { args: { id: string }; result: SessionDetail };
+    rename_session: { args: { id: string; title: string }; result: null };
+    export_session: {
+        args: { id: string; mode: SessionExportMode; labels: Record<RouteId, string> };
+        /** False when the user dismissed the save dialog. */
+        result: boolean;
+    };
+    delete_session: { args: { id: string }; result: null };
 }
 
 export type UpdateStage =

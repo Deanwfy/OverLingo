@@ -2,7 +2,7 @@ import { Channel, invoke as invokeNative, isTauri } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 const native = isTauri();
 // The browser preview's fake backend only exists in dev builds; production builds drop it.
-const mock = !native && import.meta.env.DEV ? import('./mock/index.js') : null;
+const mock = !native && import.meta.env.DEV ? import('./mock/index.ts') : null;
 
 export async function invoke(command, args = {}) {
     return native ? invokeNative(command, args) : (await mock).invoke(command, args);

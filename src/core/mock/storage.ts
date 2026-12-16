@@ -1,6 +1,6 @@
 // The browser preview keeps everything the Rust side would persist in localStorage.
 
-export function readJson(key) {
+export function readJson<T>(key: string): T | null {
     try {
         return JSON.parse(localStorage.getItem(key) || 'null');
     } catch {
@@ -8,6 +8,6 @@ export function readJson(key) {
     }
 }
 
-export function writeJson(key, value) {
+export function writeJson(key: string, value: unknown) {
     localStorage.setItem(key, JSON.stringify(value));
 }

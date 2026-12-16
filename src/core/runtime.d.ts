@@ -1,9 +1,13 @@
-import type { ControllerAction, UpdateStatus } from '../app/types';
+import type { Commands, ControllerAction, ControllerSnapshot, UpdateStatus } from '../app/types';
 
-export function invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
-export function subscribeController<T>(
-    surface: 'main' | 'overlay' | 'toolbar' | 'panel',
-    handler: (snapshot: T) => void,
+export function invoke<K extends keyof Commands>(
+    command: K,
+    ...args: Commands[K]['args'] extends void ? [] : [Commands[K]['args']]
+): Promise<Commands[K]['result']>;
+export type Surface = 'main' | 'overlay' | 'toolbar' | 'panel';
+export function subscribeController(
+    surface: Surface,
+    handler: (snapshot: ControllerSnapshot) => void,
 ): Promise<() => void>;
 export function sendControllerAction(request: ControllerAction): Promise<void>;
 export function showSettingsWindow(): Promise<void>;

@@ -102,7 +102,7 @@ export class AppState {
     async init() {
         try {
             const [credentials, autostart, unsubscribe] = await Promise.all([
-                invoke('get_credential_status') as Promise<MaskedKeys>,
+                invoke('get_credential_status'),
                 getAutostartStatus().catch((): AutostartStatus => 'disabled'),
                 subscribeController(
                     'main',
@@ -270,7 +270,7 @@ export class AppState {
             this.credentials = await invoke('set_provider_credential', {
                 provider,
                 secret,
-            }) as MaskedKeys;
+            });
             this.notify(this.text('keySaved'));
             return true;
         } catch (error) {
@@ -285,7 +285,7 @@ export class AppState {
             this.credentials = await invoke('set_provider_credential', {
                 provider,
                 secret: '',
-            }) as MaskedKeys;
+            });
             return true;
         } catch (error) {
             this.notify(this.readableError(error), true);
