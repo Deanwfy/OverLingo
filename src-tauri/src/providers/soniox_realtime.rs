@@ -3,12 +3,18 @@ use super::{
 };
 use crate::diagnostics::field;
 use futures_util::{SinkExt, StreamExt};
+use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::time::{interval_at, Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::Message;
 
 const SONIOX_REALTIME_URL: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
 /// Soniox marks the end of an utterance with this token rather than a message flag.
 const END_TOKEN: &str = "<end>";
+/// Soniox ends a stream that hears nothing for 20 s, and a quiet system-audio capture sends
+/// nothing at all. Its docs ask for a ping every quarter of that timeout, audio or not.
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+const PING: &str = r#"{"type":"ping"}"#;
 
 pub struct SonioxRealtimeConfig {
     pub api_key: String,
@@ -78,6 +84,8 @@ async fn run_session(
     events.emit(Event::Ready);
 
     let mut segments = Segments::default();
+    let mut ping = interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
+    ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
@@ -96,6 +104,13 @@ async fn run_session(
                 if let Err(error) = ws_sink.send(Message::Binary(pcm.into())).await {
                     return Err(format!("send audio: {error}"));
                 }
+            }
+
+            _ = ping.tick() => {
+                ws_sink
+                    .send(Message::Text(PING.into()))
+                    .await
+                    .map_err(|error| format!("send ping: {error}"))?;
             }
 
             msg = ws_stream.next() => {
@@ -362,6 +377,19 @@ mod tests {
         let (events, collected) = collector();
         let mut segments = Segments::default();
         handle_server_message(r#"{"tokens":[]}"#, &events, &mut segments);
+        assert!(collected.lock().unwrap().is_empty());
+    }
+
+    /// The answer to every keep-alive ping must neither surface nor end the session.
+    #[test]
+    fn a_pong_is_ignored() {
+        let (events, collected) = collector();
+        let mut segments = Segments::default();
+        assert!(!handle_server_message(
+            r#"{"type":"pong"}"#,
+            &events,
+            &mut segments
+        ));
         assert!(collected.lock().unwrap().is_empty());
     }
 
