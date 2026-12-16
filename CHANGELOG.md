@@ -2,6 +2,17 @@
 
 All notable changes to OverLingo are documented in this file.
 
+## [1.4.1](https://github.com/Deanwfy/OverLingo/compare/v1.4.0...v1.4.1) - 2026-12-16
+
+### Bug Fixes
+
+- Send the Soniox key as a bearer header
+- Keep a silent Soniox session open
+- Offer a translator only once it can actually start
+- Show what is saved for a key and a workspace ID
+- Keep the end of the last sentence when a session stops
+
+
 ## [1.4.0](https://github.com/Deanwfy/OverLingo/compare/v1.3.0...v1.4.0) - 2026-11-23
 
 ### Features
