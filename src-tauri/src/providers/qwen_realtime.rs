@@ -1,5 +1,6 @@
 use super::{
-    close_reason, dial, Connection, Event, Events, FragmentKind, Joined, ProviderState, SessionLog,
+    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Joined, ProviderState,
+    SessionLog, DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -119,25 +120,10 @@ async fn run_session(
                     .await
                     .is_ok()
                 {
-                    let deadline =
-                        tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-                    loop {
-                        let now = tokio::time::Instant::now();
-                        if now >= deadline {
-                            break;
-                        }
-                        let remaining = deadline.saturating_duration_since(now);
-                        match tokio::time::timeout(remaining, ws_stream.next()).await {
-                            Ok(Some(Ok(Message::Text(text)))) => {
-                                if handle_server_event(&text, &events, &mut stream) {
-                                    break;
-                                }
-                            }
-                            Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Err(_) => break,
-                            Ok(Some(Ok(_))) => {}
-                            Ok(Some(Err(_))) => break,
-                        }
-                    }
+                    drain(&mut ws_stream, DRAIN_LIMIT, |text| {
+                        handle_server_event(text, &events, &mut stream)
+                    })
+                    .await;
                 }
                 let _ = ws_sink.send(Message::Close(None)).await;
                 break;

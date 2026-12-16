@@ -23,7 +23,7 @@ use clock::SessionClock;
 use journal::Journal;
 use model::{ControllerNotice, ControllerSnapshot, OverlaySettingsPatch, TranslationCommand};
 use provider::Event as ProviderEvent;
-use route::ActiveRoute;
+use route::{ActiveRoute, Draining};
 use state::TranslationState;
 use transcript::TranscriptTurn;
 
@@ -186,6 +186,7 @@ struct ControllerActor {
     translation_state: TranslationState,
     overlay_visible: bool,
     routes: HashMap<String, ActiveRoute>,
+    draining: Vec<Draining>,
     turns: HashMap<String, Vec<TranscriptTurn>>,
     capture_applications: Vec<CapturableApplication>,
     capture_microphones: Vec<String>,
@@ -216,6 +217,7 @@ impl ControllerActor {
             translation_state: TranslationState::Stopped,
             overlay_visible: false,
             routes: HashMap::new(),
+            draining: Vec::new(),
             turns: HashMap::new(),
             capture_applications: Vec::new(),
             capture_microphones: Vec::new(),
@@ -333,6 +335,8 @@ impl ControllerActor {
     /// Everything a session leaves behind, put away before the process goes.
     fn shut_down(&mut self) {
         self.stop_translation();
+        // No time left to hear the sessions out.
+        self.close_record();
         self.save_config();
     }
 
@@ -368,6 +372,10 @@ impl ControllerActor {
     /// so a record's total can never disagree with the timestamps inside it. Returns the
     /// error that kept it from being written, if any.
     fn close_journal(&mut self) -> Option<String> {
+        // Whatever a stopping session has said so far belongs in this record, not the next.
+        for session in std::mem::take(&mut self.draining) {
+            self.settle(session);
+        }
         let elapsed = self.session_clock.elapsed();
         let mut journal = self.journal.take()?;
         journal.finish(elapsed);
@@ -379,15 +387,25 @@ impl ControllerActor {
             return;
         }
         self.stop_routes();
-        let save_error = self.close_journal();
+        // Frozen rather than reset, so the turns still to come are stamped inside the
+        // session and its total covers them.
+        self.session_clock.pause();
         self.translation_state = TranslationState::Stopped;
-        self.session_clock.reset();
         self.session_generation = self.session_generation.wrapping_add(1);
         self.turns.clear();
+        if self.draining.is_empty() {
+            self.close_record();
+        }
+        self.publish();
+    }
+
+    /// Ends a stopped session's record once nothing more can be added to it.
+    pub(super) fn close_record(&mut self) {
+        let save_error = self.close_journal();
+        self.session_clock.reset();
         if let Some(error) = save_error {
             self.set_notice(None, error);
         }
-        self.publish();
     }
 
     fn pause_translation(&mut self) {

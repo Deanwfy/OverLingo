@@ -1,5 +1,6 @@
 use super::model::{CaptureCapabilities, CaptureSnapshot, ControllerSnapshot, RouteSnapshot};
-use super::state::RouteState;
+use super::state::{RouteState, TranslationState};
+use super::transcript::TranscriptDraft;
 use super::{ControllerActor, ROUTE_IDS};
 use crate::credentials::CredentialState;
 use std::collections::HashMap;
@@ -44,9 +45,7 @@ impl ControllerActor {
                         state: active.map_or(RouteState::Stopped, |route| route.state),
                         error: active.map_or("", |route| route.error.as_str()).into(),
                         turns,
-                        draft: active
-                            .map(|route| route.assembler.draft.clone())
-                            .unwrap_or_default(),
+                        draft: self.visible_draft(route_id),
                     },
                 )
             })
@@ -72,6 +71,22 @@ impl ControllerActor {
             routes,
             notice: self.notice.clone(),
         }
+    }
+
+    /// The sentence still being spoken. A session that was told to stop keeps showing its
+    /// own until the rest arrives, so pausing never blanks the line it is about to finish.
+    fn visible_draft(&self, route_id: &str) -> TranscriptDraft {
+        if let Some(route) = self.routes.get(route_id) {
+            return route.assembler.draft.clone();
+        }
+        if self.translation_state == TranslationState::Stopped {
+            return TranscriptDraft::default();
+        }
+        self.draining
+            .iter()
+            .find(|session| session.route_id == route_id)
+            .map(|session| session.assembler.draft.clone())
+            .unwrap_or_default()
     }
 
     fn ready_engines(&self) -> HashMap<String, bool> {

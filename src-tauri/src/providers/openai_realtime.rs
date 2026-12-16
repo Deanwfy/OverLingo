@@ -1,14 +1,15 @@
 use super::{
-    close_reason, dial, Connection, Event, Events, FragmentKind, Joined, ProviderState, SessionLog,
+    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Joined, ProviderState,
+    SessionLog, DRAIN_LIMIT,
 };
 use crate::audio::resampler::UpsamplerTo24k;
 use crate::diagnostics::field;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{self, Message};
 
 const OPENAI_REALTIME_URL: &str = "wss://api.openai.com/v1/realtime/translations";
 
@@ -26,6 +27,11 @@ const SEGMENT_LULL: Duration = Duration::from_millis(1500);
 /// Continuous audio (a film, a stream) can go minutes without a lull; past this age a
 /// segment is committed mid-utterance rather than growing without bound.
 const SEGMENT_CAP: Duration = Duration::from_secs(10);
+/// One second of 24 kHz PCM16 silence, sent when a session stops.
+const TRAILING_SILENCE_BYTES: usize = 48_000;
+/// The share of [`DRAIN_LIMIT`] the last words of the source transcript get to arrive in
+/// after that silence; they have been seen to take up to 0.9 s.
+const TRANSCRIPT_SETTLE: Duration = Duration::from_millis(1_200);
 
 /// Joins the delta stream into full-segment snapshots until [`Self::commit`] closes the
 /// segment; a provider owes the controller snapshots, not deltas.
@@ -142,6 +148,11 @@ async fn run_session(
 
             _ = stop_rx.recv() => {
                 log.log("stop_requested");
+                hear_out(&mut ws_sink, &mut ws_stream, |text| {
+                    handle_server_event(text, &events, &mut segments)
+                })
+                .await;
+                // Only a tail that ran out of time is still uncommitted here.
                 segments.commit(&events);
                 let _ = ws_sink.send(Message::Close(None)).await;
                 break;
@@ -161,7 +172,9 @@ async fn run_session(
             msg = ws_stream.next() => {
                 match msg {
                     Some(Ok(Message::Text(text))) => {
-                        handle_server_event(&text, &events, &mut segments);
+                        if handle_server_event(&text, &events, &mut segments) {
+                            break;
+                        }
                     }
                     Some(Ok(Message::Binary(_))) => {}
                     Some(Ok(Message::Close(frame))) => {
@@ -189,6 +202,34 @@ async fn run_session(
     Ok(())
 }
 
+/// Collects what the server still owes once the audio has ended. The source transcript
+/// only advances while the session is open and hears what follows a word, so its tail needs
+/// silence and a moment before the close; the close then hurries out as much of the
+/// remaining translation as the time left allows.
+async fn hear_out(
+    sink: &mut (impl Sink<Message> + Unpin),
+    stream: &mut (impl Stream<Item = Result<Message, tungstenite::Error>> + Unpin),
+    mut on_text: impl FnMut(&str) -> bool,
+) {
+    let silence = serde_json::json!({
+        "type": "session.input_audio_buffer.append",
+        "audio": B64.encode(vec![0u8; TRAILING_SILENCE_BYTES]),
+    });
+    if sink
+        .send(Message::Text(silence.to_string().into()))
+        .await
+        .is_err()
+        || drain(stream, TRANSCRIPT_SETTLE, &mut on_text).await
+    {
+        return;
+    }
+    let close = r#"{"type":"session.close"}"#;
+    if sink.send(Message::Text(close.into())).await.is_ok() {
+        let rest = DRAIN_LIMIT.saturating_sub(TRANSCRIPT_SETTLE);
+        drain(stream, rest, on_text).await;
+    }
+}
+
 fn build_session_update(cfg: &OpenAiRealtimeConfig) -> String {
     let session = serde_json::json!({
         "audio": {
@@ -206,15 +247,16 @@ fn build_session_update(cfg: &OpenAiRealtimeConfig) -> String {
     .to_string()
 }
 
-fn handle_server_event(text: &str, events: &Events, segments: &mut Segments) {
+/// Reports whether the event ended the session.
+fn handle_server_event(text: &str, events: &Events, segments: &mut Segments) -> bool {
     let value: serde_json::Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(_) => return,
+        Err(_) => return false,
     };
 
     let evt_type = match value.get("type").and_then(|v| v.as_str()) {
         Some(t) => t,
-        None => return,
+        None => return false,
     };
     // Deltas arrive many times a second; logging them would drown everything else.
     if !evt_type.ends_with(".delta") {
@@ -243,6 +285,8 @@ fn handle_server_event(text: &str, events: &Events, segments: &mut Segments) {
         // Translated speech; unused, subtitles only need the transcripts.
         "session.output_audio.delta" => {}
         "session.closed" => {
+            // Whatever is still open goes out first: nothing is read after `Closed`.
+            segments.commit(events);
             events.emit(Event::Closed("session.closed".into()));
         }
         "error" => {
@@ -266,6 +310,7 @@ fn handle_server_event(text: &str, events: &Events, segments: &mut Segments) {
         }
         _ => {}
     }
+    matches!(evt_type, "session.closed" | "error")
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::provider::{self, Event as ProviderEvent, FragmentKind};
-use super::route::{ActiveRoute, CaptureKey, ProviderKey, Session};
+use super::route::{ActiveRoute, CaptureKey, Draining, ProviderKey, Session};
 use super::state::{ClockChange, RouteState, TranslationState};
 use super::transcript::TranscriptTurn;
 use super::{Action, ControllerActor, MICROPHONE_ROUTE, ROUTE_IDS};
@@ -66,8 +66,61 @@ impl ControllerActor {
             provider::stop(&self.app, handle);
         }
         route.bridge.detach();
-        let outputs = route.close_transcript();
-        self.record_turns(route_id, outputs);
+        // A session that was transcribing is heard out: the server only finishes the audio
+        // it already holds after it is told to stop.
+        match route.provider.filter(|session| session.ready) {
+            Some(session) => self.draining.push(Draining {
+                route_id: route_id.into(),
+                token: session.token,
+                config: route.config,
+                assembler: route.assembler,
+            }),
+            None => {
+                let outputs = route.close_transcript();
+                self.record_turns(route_id, outputs);
+            }
+        }
+    }
+
+    /// Turns what a stopping session has said so far into its last turns.
+    pub(super) fn settle(&mut self, mut session: Draining) {
+        let outputs = session.close_transcript();
+        diagnostics::log(
+            "route",
+            format!(
+                "drained route={} token={} turns={}",
+                session.route_id,
+                session.token,
+                outputs.len()
+            ),
+        );
+        self.record_turns(&session.route_id, outputs);
+    }
+
+    fn handle_draining_event(&mut self, index: usize, event: ProviderEvent) {
+        match event {
+            ProviderEvent::Fragment {
+                kind,
+                text,
+                final_fragment,
+            } => {
+                let session = &mut self.draining[index];
+                // No flush is scheduled: `settle` pairs up whatever is left, and soon.
+                let (outputs, _) = session.assembler.push(kind, text, final_fragment);
+                let route_id = session.route_id.clone();
+                self.record_turns(&route_id, outputs);
+            }
+            ProviderEvent::Ready => return,
+            // The provider layer closes every stopped session, hung or not.
+            ProviderEvent::Error(_) | ProviderEvent::Closed(_) => {
+                let session = self.draining.swap_remove(index);
+                self.settle(session);
+                if self.draining.is_empty() && self.translation_state == TranslationState::Stopped {
+                    self.close_record();
+                }
+            }
+        }
+        self.publish();
     }
 
     pub(super) fn stop_routes(&mut self) {
@@ -218,6 +271,13 @@ impl ControllerActor {
         token: u64,
         event: ProviderEvent,
     ) {
+        if let Some(index) = self
+            .draining
+            .iter()
+            .position(|session| session.token == token)
+        {
+            return self.handle_draining_event(index, event);
+        }
         let Some(route) = self.routes.get(route_id) else {
             return;
         };
@@ -592,11 +652,16 @@ impl ControllerActor {
     }
 
     fn record_turns(&mut self, route_id: &str, outputs: Vec<TranscriptTurn>) {
+        // A stopped session's subtitles are already cleared; its late turns go to the record
+        // alone.
+        let visible = self.translation_state != TranslationState::Stopped;
         for turn in outputs {
-            self.turns
-                .entry(route_id.into())
-                .or_default()
-                .push(turn.clone());
+            if visible {
+                self.turns
+                    .entry(route_id.into())
+                    .or_default()
+                    .push(turn.clone());
+            }
             if let Some(journal) = self.journal.as_mut() {
                 journal.add(turn, self.session_clock.elapsed());
                 if let Err(error) = journal.persist(&self.app) {

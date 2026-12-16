@@ -135,6 +135,21 @@ impl AudioBridge {
     }
 }
 
+/// A session told to stop that still owes the end of its last utterance. Its route is
+/// already gone; this keeps just enough to turn what arrives into turns.
+pub(super) struct Draining {
+    pub(super) route_id: String,
+    pub(super) token: u64,
+    pub(super) config: RouteConfig,
+    pub(super) assembler: TurnAssembler,
+}
+
+impl Draining {
+    pub(super) fn close_transcript(&mut self) -> Vec<TranscriptTurn> {
+        self.assembler.finish(&self.config)
+    }
+}
+
 pub(super) struct ActiveRoute {
     pub(super) config: RouteConfig,
     pub(super) provider_key: ProviderKey,

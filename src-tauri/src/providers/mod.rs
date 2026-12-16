@@ -2,14 +2,16 @@ pub mod openai_realtime;
 pub mod qwen_realtime;
 pub mod soniox_realtime;
 
+use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::http::header::{HeaderValue, AUTHORIZATION};
+use tokio_tungstenite::tungstenite::Message;
 
 pub type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -60,6 +62,33 @@ pub async fn dial(
             Ok(None)
         }
     }
+}
+
+/// How long a stopped session keeps listening for the end of its last utterance, the same
+/// for every provider so a stop always settles at the same pace. A slower tail is given up.
+pub const DRAIN_LIMIT: Duration = Duration::from_secs(2);
+/// Past `DRAIN_LIMIT`, so it only ends a session whose socket hung on the way out.
+const STOP_LIMIT: Duration = DRAIN_LIMIT.saturating_add(Duration::from_secs(2));
+
+/// Reads what the server still owes after it was told to finish: the audio it already has
+/// is transcribed after the stop, not before. Ends when `on_text` reports the server is
+/// done, the socket closes, or `limit` passes; returns whether the server was done.
+pub async fn drain(
+    stream: &mut (impl Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin),
+    limit: Duration,
+    mut on_text: impl FnMut(&str) -> bool,
+) -> bool {
+    tokio::time::timeout(limit, async {
+        while let Some(Ok(message)) = stream.next().await {
+            match message {
+                Message::Text(text) if on_text(&text) => break,
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .is_ok()
 }
 
 fn bearer_request(url: &str, api_key: &str) -> Result<Request, String> {
@@ -211,18 +240,25 @@ fn redact(message: String, secrets: &[String]) -> String {
         })
 }
 
+struct Open {
+    connection: Box<dyn Connection>,
+    /// Dropped with the entry, which is how the session's task learns it was stopped.
+    _stopped: oneshot::Sender<()>,
+}
+
 /// Every open connection, of every provider, behind ids the controller treats as opaque.
 /// An entry drops itself when its task ends, so audio can never reach a closed one.
 #[derive(Default)]
 pub struct ProviderState {
-    connections: Arc<Mutex<HashMap<u64, Box<dyn Connection>>>>,
+    connections: Arc<Mutex<HashMap<u64, Open>>>,
     next_id: Mutex<u64>,
 }
 
 impl ProviderState {
     /// Runs one session: `details` opens its log, and however `run` ends, the controller
-    /// hears `Closed` last, preceded by the error if there was one. Any of `secrets` the
-    /// error echoes is masked before it is logged or shown.
+    /// hears `Closed` last, preceded by the error if there was one, and no later than
+    /// `STOP_LIMIT` after a stop. Any of `secrets` the error echoes is masked before it is
+    /// logged or shown.
     pub fn start<F>(
         &self,
         provider: &'static str,
@@ -240,15 +276,30 @@ impl ProviderState {
             *next += 1;
             *next
         };
-        self.connections
-            .lock()
-            .unwrap()
-            .insert(id, Box::new(connection));
+        let (stopped, stop_seen) = oneshot::channel();
+        self.connections.lock().unwrap().insert(
+            id,
+            Open {
+                connection: Box::new(connection),
+                _stopped: stopped,
+            },
+        );
         let connections = self.connections.clone();
         tokio::spawn(async move {
             let log = SessionLog(format!("{provider}:{id}"));
             log.log(format!("start {details}"));
-            if let Err(error) = run(log.clone(), events.clone()).await {
+            let overrun = async {
+                let _ = stop_seen.await;
+                tokio::time::sleep(STOP_LIMIT).await;
+            };
+            let result = tokio::select! {
+                result = run(log.clone(), events.clone()) => result,
+                _ = overrun => {
+                    log.log("stop_timed_out");
+                    Ok(())
+                }
+            };
+            if let Err(error) = result {
                 let error = redact(error, &secrets);
                 log.log(format!(
                     "failed error={}",
@@ -271,6 +322,7 @@ impl ProviderState {
             .map_err(|error| error.to_string())?
             .get(&id)
             .ok_or_else(|| format!("Session {id} not found"))?
+            .connection
             .send_audio(pcm)
     }
 
@@ -282,8 +334,8 @@ impl ProviderState {
             .lock()
             .ok()
             .and_then(|mut open| open.remove(&id));
-        if let Some(connection) = closing {
-            connection.stop();
+        if let Some(open) = closing {
+            open.connection.stop();
         }
     }
 }
@@ -318,6 +370,64 @@ pub(crate) fn collector() -> (Events, Collected) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts<const N: usize>(
+        messages: [&str; N],
+    ) -> impl Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin {
+        futures_util::stream::iter(messages.map(|message| Message::Text(message.into()))).map(Ok)
+    }
+
+    #[tokio::test]
+    async fn draining_stops_at_the_message_that_ends_the_session() {
+        let mut stream = texts(["tail", "done", "late"]);
+        let mut seen = Vec::new();
+        drain(&mut stream, DRAIN_LIMIT, |message| {
+            seen.push(message.to_owned());
+            message == "done"
+        })
+        .await;
+        assert_eq!(seen, ["tail", "done"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn draining_gives_up_on_a_server_that_never_finishes() {
+        let mut stream = texts(["tail"]).chain(futures_util::stream::pending());
+        let mut seen = 0;
+        drain(&mut stream, DRAIN_LIMIT, |_| {
+            seen += 1;
+            false
+        })
+        .await;
+        assert_eq!(seen, 1);
+    }
+
+    struct Deaf;
+
+    impl Connection for Deaf {
+        fn send_audio(&self, _pcm: Vec<u8>) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop(&self) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_that_ignores_its_stop_is_still_closed() {
+        let state = ProviderState::default();
+        let (closed_tx, mut closed) = mpsc::unbounded_channel();
+        let events = Events::callback(move |event| {
+            if matches!(event, Event::Closed(_)) {
+                let _ = closed_tx.send(());
+            }
+        });
+        let id = state.start("test", String::new(), Vec::new(), Deaf, events, |_, _| {
+            futures_util::future::pending()
+        });
+        tokio::time::sleep(STOP_LIMIT * 2).await;
+        assert!(closed.try_recv().is_err());
+        state.stop(id);
+        tokio::time::sleep(STOP_LIMIT * 2).await;
+        assert!(closed.try_recv().is_ok());
+    }
 
     #[test]
     fn the_key_rides_the_upgrade_request_as_a_bearer_token() {

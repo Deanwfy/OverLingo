@@ -1,5 +1,6 @@
 use super::{
-    close_reason, dial, Connection, Event, Events, FragmentKind, ProviderState, SessionLog,
+    close_reason, dial, drain, Connection, Event, Events, FragmentKind, ProviderState, SessionLog,
+    DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
 use futures_util::{SinkExt, StreamExt};
@@ -93,9 +94,13 @@ async fn run_session(
 
             _ = stop_rx.recv() => {
                 log.log("stop_requested");
-                // An empty frame tells Soniox no more audio is coming, so the tail of the
-                // last utterance is still transcribed instead of being cut off.
-                let _ = ws_sink.send(Message::Binary(Vec::new().into())).await;
+                // Soniox's end-of-audio signal is an empty text frame, not an empty binary one.
+                if ws_sink.send(Message::Text("".into())).await.is_ok() {
+                    drain(&mut ws_stream, DRAIN_LIMIT, |text| {
+                        handle_server_message(text, &events, &mut segments)
+                    })
+                    .await;
+                }
                 let _ = ws_sink.send(Message::Close(None)).await;
                 break;
             }
@@ -197,8 +202,10 @@ fn handle_server_message(text: &str, events: &Events, segments: &mut Segments) -
         events.emit(Event::Error(error));
         return true;
     }
+    // Soniox's answer to the end of the audio, after the last tokens it had to give.
+    let finished = value.get("finished").and_then(|flag| flag.as_bool()) == Some(true);
     let Some(tokens) = value.get("tokens").and_then(|tokens| tokens.as_array()) else {
-        return false;
+        return finished;
     };
 
     let had_pending =
@@ -238,7 +245,7 @@ fn handle_server_message(text: &str, events: &Events, segments: &mut Segments) -
     // Every emission costs the controller a full snapshot publish, so a message that
     // carried nothing for either stream stays quiet.
     if !touched && !ended {
-        return false;
+        return finished;
     }
     for (kind, segment) in [
         (FragmentKind::Original, &mut segments.original),
@@ -253,7 +260,7 @@ fn handle_server_message(text: &str, events: &Events, segments: &mut Segments) -
             events.emit(Event::fragment(kind, snapshot, ended));
         }
     }
-    false
+    finished
 }
 
 fn server_error(value: &serde_json::Value) -> Option<String> {
@@ -391,6 +398,27 @@ mod tests {
             &mut segments
         ));
         assert!(collected.lock().unwrap().is_empty());
+    }
+
+    /// After a stop, the tail arrives with the message that says nothing more is coming.
+    #[test]
+    fn the_finished_message_ends_the_session_after_its_tokens() {
+        let (events, collected) = collector();
+        let mut segments = Segments::default();
+        assert!(handle_server_message(
+            r#"{"tokens":[{"text":"Bye","is_final":true,"translation_status":"original"}],"finished":true}"#,
+            &events,
+            &mut segments
+        ));
+        assert_eq!(
+            *collected.lock().unwrap(),
+            vec![("original", "Bye".into(), false)]
+        );
+        assert!(handle_server_message(
+            r#"{"tokens":[],"finished":true}"#,
+            &events,
+            &mut segments
+        ));
     }
 
     #[test]
