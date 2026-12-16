@@ -3,7 +3,7 @@ use super::state::RouteState;
 use super::{ControllerActor, ROUTE_IDS};
 use crate::credentials::CredentialState;
 use std::collections::HashMap;
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
 
 const VISIBLE_TURNS: usize = 24;
 
@@ -68,15 +68,19 @@ impl ControllerActor {
                 microphones: self.capture_microphones.clone(),
                 loading: self.capture_loading,
             },
-            credentials: credential_snapshot(&self.app),
+            ready_engines: self.ready_engines(),
             routes,
             notice: self.notice.clone(),
         }
     }
-}
 
-pub(super) fn credential_snapshot(app: &AppHandle) -> HashMap<String, bool> {
-    app.try_state::<CredentialState>()
-        .and_then(|state| state.0.lock().ok().map(|store| store.status()))
-        .unwrap_or_default()
+    fn ready_engines(&self) -> HashMap<String, bool> {
+        self.app
+            .try_state::<CredentialState>()
+            .and_then(|state| {
+                let store = state.0.lock().ok()?;
+                Some(crate::translators::ready_engines(&self.config, &store))
+            })
+            .unwrap_or_default()
+    }
 }

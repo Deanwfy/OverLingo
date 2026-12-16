@@ -235,6 +235,22 @@ pub(crate) fn engine_ids() -> impl Iterator<Item = &'static str> {
     ENGINES.iter().map(|entry| entry.id)
 }
 
+/// Which engines can dial right now: a key alone is not enough for one that needs more.
+/// Serializes as `{"qwen": true, …}`; the picker offers only the ready ones.
+pub(crate) fn ready_engines(
+    config: &AppConfig,
+    credentials: &CredentialStore,
+) -> HashMap<String, bool> {
+    engine_ids()
+        .map(|id| {
+            (
+                id.to_owned(),
+                start_blocker(id, config, credentials).is_none(),
+            )
+        })
+        .collect()
+}
+
 /// Two routes whose fingerprints match can keep their websockets across a settings change.
 pub(crate) fn settings_fingerprint(id: &str, config: &AppConfig) -> String {
     engine(id).map_or_else(String::new, |entry| (entry.fingerprint)(config))
@@ -359,6 +375,22 @@ mod tests {
             settings_fingerprint("qwen", &config)
         };
         assert_ne!(with("beijing", "ws"), with("beijingws", ""));
+    }
+
+    #[test]
+    fn a_keyed_engine_is_not_ready_until_its_own_requirements_are_met() {
+        let mut config = AppConfig::default();
+        let mut credentials = CredentialStore::default();
+        credentials.set_for_test("qwen", "sk-test");
+        credentials.set_for_test("soniox", "sk-test");
+
+        let ready = ready_engines(&config, &credentials);
+        assert!(!ready["qwen"]);
+        assert!(ready["soniox"]);
+        assert!(!ready["openai"]);
+
+        config.qwen.workspace_id = "ws-123".into();
+        assert!(ready_engines(&config, &credentials)["qwen"]);
     }
 
     #[test]

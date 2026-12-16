@@ -112,7 +112,7 @@ pub struct ControllerSnapshot {
     pub(super) audio: AudioConfig,
     pub(super) qwen: QwenConfig,
     pub(super) capture: CaptureSnapshot,
-    pub(super) credentials: HashMap<String, bool>,
+    pub(super) ready_engines: HashMap<String, bool>,
     pub(super) routes: HashMap<String, RouteSnapshot>,
     pub(super) notice: Option<ControllerNotice>,
 }

@@ -129,7 +129,7 @@ export interface ControllerSnapshot {
         microphones: string[];
         loading: boolean;
     };
-    credentials: Credentials;
+    readyEngines: Record<string, boolean>;
     routes: Record<RouteId, {
         config: RouteConfig;
         state: RouteState;

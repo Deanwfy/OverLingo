@@ -17,21 +17,21 @@
     let selectedApplication = $derived(state.audio.system.application);
     let selectedMicrophone = $derived(state.audio.microphone.device);
 
-    let configured = $derived(
-        translators().filter(entry => state.credentials[entry.provider]),
+    let ready = $derived(
+        translators().filter(entry => state.readyEngines[entry.provider]),
     );
-    // A translator whose key went missing behind the app's back (or whose keychain could
-    // not be read) is shown as none yet; the stored choice comes back with the key.
+    // A translator that stopped being ready behind the app's back (a key that went missing,
+    // an unreadable keychain) is shown as none yet; the stored choice comes back with it.
     let selectedModel = $derived(
-        state.credentials[translator(route.model)?.provider ?? ''] ? route.model : '',
+        state.readyEngines[translator(route.model)?.provider ?? ''] ? route.model : '',
     );
 
-    // Holding a key is not part of the route, so hiding a translator without one costs no
-    // reachability — the user adds the key first either way. Lacking the route's languages
+    // Being set up is not part of the route, so hiding a translator that is not costs no
+    // reachability — the user sets it up first either way. Lacking the route's languages
     // is a relation between route fields, so those stay selectable and merely say so;
     // forbidding them would strand any pair the current translator cannot serve.
     function translatorOptions(route: RouteConfig) {
-        return configured.map(entry => ({
+        return ready.map(entry => ({
             id: entry.id,
             name: entry.name
                 + (supportsPair(entry.id, route.sourceLanguage, route.targetLanguage)
@@ -196,7 +196,7 @@
         <select
             class="compact"
             value={selectedModel}
-            disabled={!route.enabled || starting || !configured.length}
+            disabled={!route.enabled || starting || !ready.length}
             onchange={(event) => updateTranslator(event.currentTarget.value)}
         >
             {#if !selectedModel}

@@ -45,8 +45,8 @@
                         <span class="provider-mark" class:qwen={provider === 'qwen'}>{mark(provider)}</span>
                         <span>
                             <strong>{app.text(provider)}</strong>
-                            <small class:ready={app.credentials[provider]}>
-                                <i></i>{app.text(app.credentials[provider] ? 'configured' : 'notConfigured')}
+                            <small class:ready={app.readyEngines[provider]}>
+                                <i></i>{app.text(app.readyEngines[provider] ? 'configured' : 'notConfigured')}
                             </small>
                         </span>
                         <span class="provider-chevron">›</span>

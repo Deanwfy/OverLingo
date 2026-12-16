@@ -48,6 +48,7 @@ const emptyRouteStates = (): Record<RouteId, RouteRuntimeState> => ({
 export class AppState {
     config = $state<AppConfig>(structuredClone(DEFAULT_CONFIG) as AppConfig);
     credentials = $state<Credentials>({});
+    readyEngines = $state<Record<string, boolean>>({});
     loading = $state(true);
     autostartStatus = $state<AutostartStatus>('disabled');
     autostartLoading = $state(false);
@@ -317,6 +318,8 @@ export class AppState {
         this.config.audio = structuredClone(snapshot.audio);
         this.config.locale = snapshot.preferredLocale;
         this.config.qwen = structuredClone(snapshot.qwen);
+        // Per key, so a snapshot that changes nothing here wakes nothing that reads it.
+        for (const [id, ready] of Object.entries(snapshot.readyEngines)) this.readyEngines[id] = ready;
         for (const routeId of ['system', 'microphone'] as RouteId[]) {
             const route = snapshot.routes[routeId];
             this.config.routes[routeId] = structuredClone(route.config);

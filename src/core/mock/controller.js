@@ -126,7 +126,7 @@ function snapshot() {
             : structuredClone(config.audio),
         qwen: structuredClone(config.qwen),
         capture: { capabilities: { applicationCapture: true }, applications: [], microphones: [], loading: false },
-        credentials: { qwen: true, openai: true },
+        readyEngines: { qwen: true, openai: true },
         routes: {
             system: route('system'),
             microphone: route('microphone'),
