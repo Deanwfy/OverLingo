@@ -141,22 +141,35 @@
     border-top: 0;
 }
 
-.provider-row > select,
-.provider-row > input {
+.provider-row > select {
     width: min(260px, 48%);
 }
 
-.credential-setting > div {
+.saved-field {
     width: min(360px, 58%);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    align-items: center;
     gap: 7px;
 }
 
-.credential-setting input {
-    width: 100%;
+.saved-field input {
+    flex: 1;
     min-width: 0;
+}
+
+.saved-field input.secret {
     -webkit-text-security: disc;
+}
+
+.saved-field code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 @media (max-width: 880px) {

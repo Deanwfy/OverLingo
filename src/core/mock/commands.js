@@ -2,15 +2,17 @@ import { DEFAULT_UPDATE_STATUS } from '../../app/defaults';
 import { formatDuration } from '../../app/format';
 import { readJson, writeJson } from './storage.js';
 
+const MOCK_MASKED_KEY = 'sk-m•••••mock';
+
 export async function invoke(command, args = {}) {
     switch (command) {
         case 'get_credential_status':
-            return readJson('overlingo-credentials') || { qwen: true, openai: false };
+            return readJson('overlingo-credentials') || { qwen: MOCK_MASKED_KEY, openai: '' };
         case 'set_provider_credential': {
-            const status = readJson('overlingo-credentials') || { qwen: false, openai: false };
-            status[args.provider] = Boolean(args.secret?.trim());
-            writeJson('overlingo-credentials', status);
-            return status;
+            const masked = readJson('overlingo-credentials') || { qwen: '', openai: '' };
+            masked[args.provider] = args.secret?.trim() ? MOCK_MASKED_KEY : '';
+            writeJson('overlingo-credentials', masked);
+            return masked;
         }
         case 'list_sessions':
             return sessionList();

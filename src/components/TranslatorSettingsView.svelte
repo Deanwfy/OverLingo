@@ -3,24 +3,14 @@
     import { docsUrl, providers } from '../core/translators.js';
     import { openExternal } from '../core/runtime.js';
     import Icon from './Icon.svelte';
+    import SavedField from './SavedField.svelte';
 
     let { state: app }: { state: AppState } = $props();
     const providerOptions: string[] = providers();
     let selectedProvider = $state(providerOptions[0]);
-    let keys = $state<Record<string, string>>({});
 
+    const text = (key: string) => app.text(key);
     const mark = (provider: string) => provider.charAt(0).toUpperCase();
-    const entered = (provider: string) => keys[provider]?.trim() ?? '';
-
-    async function saveKey(provider: string) {
-        if (!await app.saveCredential(provider, entered(provider))) return;
-        keys[provider] = '';
-    }
-
-    async function clearKey(provider: string) {
-        if (!await app.clearCredential(provider)) return;
-        keys[provider] = '';
-    }
 
     function help(topic: string) {
         const url = docsUrl(selectedProvider, topic, app.resolvedLocale);
@@ -82,54 +72,44 @@
                             <option value="singapore">{app.text('singapore')}</option>
                         </select>
                     </label>
-                    <div class="provider-row input-row">
+                    <div class="provider-row">
                         <span>
                             <strong>{app.text('workspaceId')}</strong>
                             <button class="doc-link" onclick={() => help('workspaceId')}>
                                 {app.text('whereToFind')}<Icon name="external" size={11} />
                             </button>
                         </span>
-                        <input
-                            value={app.config.qwen.workspaceId}
-                            disabled={app.translationActive}
-                            autocomplete="off"
-                            spellcheck="false"
+                        <SavedField
+                            saved={app.config.qwen.workspaceId}
                             placeholder="llm-…"
-                            oninput={(event) => app.updateQwen('workspaceId', event.currentTarget.value)}
+                            label={app.text('workspaceId')}
+                            disabled={app.translationActive}
+                            {text}
+                            onsave={(value) => app.updateQwen('workspaceId', value)}
+                            onclear={() => app.updateQwen('workspaceId', '')}
                         />
                     </div>
                 {/if}
 
-                <div class="provider-row credential-setting">
+                <div class="provider-row">
                     <span>
                         <strong>API Key</strong>
                         <button class="doc-link" onclick={() => help('apiKey')}>
                             {app.text('getApiKey')}<Icon name="external" size={11} />
                         </button>
                     </span>
-                    <div>
-                        <input
-                            type="text"
-                            bind:value={keys[selectedProvider]}
-                            disabled={app.translationActive}
-                            autocomplete="off"
-                            spellcheck="false"
+                    {#key selectedProvider}
+                        <SavedField
+                            saved={app.credentials[selectedProvider] ?? ''}
+                            secret
                             placeholder="sk-…"
-                            aria-label={`${app.text(selectedProvider)} API Key`}
+                            label={`${app.text(selectedProvider)} API Key`}
+                            disabled={app.translationActive}
+                            {text}
+                            onsave={(value) => app.saveCredential(selectedProvider, value)}
+                            onclear={() => app.clearCredential(selectedProvider)}
                         />
-                        <button
-                            class="secondary-button"
-                            disabled={app.translationActive || !entered(selectedProvider)}
-                            onclick={() => saveKey(selectedProvider)}
-                        >{app.text('save')}</button>
-                        {#if app.credentials[selectedProvider]}
-                            <button
-                                class="secondary-button destructive"
-                                disabled={app.translationActive}
-                                onclick={() => clearKey(selectedProvider)}
-                            >{app.text('clearKey')}</button>
-                        {/if}
-                    </div>
+                    {/key}
                 </div>
             </section>
         </div>

@@ -85,8 +85,8 @@ export type OverlayAction = Extract<ControllerAction, {
     type: 'settings' | 'route' | 'routeSettings' | 'retryRoute' | 'capture' | 'microphoneDevice' | 'requestCaptureOptions' | 'translation' | 'hide';
 }>;
 
-/// Keyed by provider id, so adding a translator needs no change here.
-export type Credentials = Record<string, boolean>;
+/** Each provider's stored key by provider id, masked by the backend; empty when there is none. */
+export type MaskedKeys = Record<string, string>;
 
 export interface TranscriptTurn {
     type?: 'draft' | 'turn';

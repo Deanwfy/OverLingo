@@ -24,7 +24,7 @@ import type { AutostartStatus } from '../core/runtime.js';
 import type {
     AppConfig,
     ControllerSnapshot,
-    Credentials,
+    MaskedKeys,
     MainView,
     RouteConfig,
     RouteId,
@@ -47,7 +47,7 @@ const emptyRouteStates = (): Record<RouteId, RouteRuntimeState> => ({
 
 export class AppState {
     config = $state<AppConfig>(structuredClone(DEFAULT_CONFIG) as AppConfig);
-    credentials = $state<Credentials>({});
+    credentials = $state<MaskedKeys>({});
     readyEngines = $state<Record<string, boolean>>({});
     loading = $state(true);
     autostartStatus = $state<AutostartStatus>('disabled');
@@ -70,7 +70,6 @@ export class AppState {
     });
 
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
-    private qwenTimer: ReturnType<typeof setTimeout> | null = null;
     private unsubscribeController: (() => void) | null = null;
     private unsubscribeUpdates: Array<() => void> = [];
     private lastNoticeId = 0;
@@ -103,7 +102,7 @@ export class AppState {
     async init() {
         try {
             const [credentials, autostart, unsubscribe] = await Promise.all([
-                invoke('get_credential_status') as Promise<Credentials>,
+                invoke('get_credential_status') as Promise<MaskedKeys>,
                 getAutostartStatus().catch((): AutostartStatus => 'disabled'),
                 subscribeController(
                     'main',
@@ -125,7 +124,6 @@ export class AppState {
         this.unsubscribeController?.();
         for (const unsubscribe of this.unsubscribeUpdates) unsubscribe();
         if (this.toastTimer) clearTimeout(this.toastTimer);
-        if (this.qwenTimer) clearTimeout(this.qwenTimer);
     }
 
     text(key: string, values?: Record<string, string | number>) {
@@ -260,24 +258,19 @@ export class AppState {
         field: Field,
         value: AppConfig['qwen'][Field],
     ) {
-        if (this.translationActive) return;
+        if (this.translationActive) return false;
         this.config.qwen[field] = value;
-        if (this.qwenTimer) clearTimeout(this.qwenTimer);
-        this.qwenTimer = setTimeout(() => {
-            this.dispatch({
-                type: 'qwenSettings',
-                patch: { ...this.config.qwen },
-            });
-        }, 250);
+        this.dispatch({ type: 'qwenSettings', patch: { ...this.config.qwen } });
+        return true;
     }
 
     async saveCredential(provider: string, secret: string) {
-        if (this.translationActive || !secret.trim()) return false;
+        if (this.translationActive || !secret) return false;
         try {
             this.credentials = await invoke('set_provider_credential', {
                 provider,
                 secret,
-            }) as Credentials;
+            }) as MaskedKeys;
             this.notify(this.text('keySaved'));
             return true;
         } catch (error) {
@@ -292,7 +285,7 @@ export class AppState {
             this.credentials = await invoke('set_provider_credential', {
                 provider,
                 secret: '',
-            }) as Credentials;
+            }) as MaskedKeys;
             return true;
         } catch (error) {
             this.notify(this.readableError(error), true);

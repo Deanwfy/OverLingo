@@ -40,12 +40,28 @@ impl CredentialStore {
         !self.get(provider).is_empty()
     }
 
-    /// Which translators are usable right now. Serializes as `{"qwen": true, …}`, so
-    /// surfaces read it by provider id without a field per provider.
-    pub fn status(&self) -> HashMap<String, bool> {
+    /// Each stored key as the settings page may show it, empty where there is none.
+    /// Serializes as `{"qwen": "sk-a•••••wxyz", …}`; the key itself never leaves here.
+    pub fn masked(&self) -> HashMap<String, String> {
         crate::translators::engine_ids()
-            .map(|provider| (provider.to_owned(), self.has(provider)))
+            .map(|provider| (provider.to_owned(), mask(self.get(provider))))
             .collect()
+    }
+}
+
+/// Enough of both ends to tell two keys apart, and nothing at all of a key so short that
+/// its ends would be most of it.
+fn mask(secret: &str) -> String {
+    const HIDDEN: &str = "•••••";
+    let characters = secret.chars().collect::<Vec<_>>();
+    match characters.len() {
+        0 => String::new(),
+        1..=15 => HIDDEN.into(),
+        length => {
+            let head = characters[..4].iter().collect::<String>();
+            let tail = characters[length - 4..].iter().collect::<String>();
+            format!("{head}{HIDDEN}{tail}")
+        }
     }
 }
 
@@ -107,6 +123,13 @@ mod tests {
     fn account_names_stay_compatible_with_stored_keys() {
         assert_eq!(account("qwen"), "qwen-api-key");
         assert_eq!(account("openai"), "openai-api-key");
+    }
+
+    #[test]
+    fn a_key_is_shown_only_by_its_ends() {
+        assert_eq!(mask(""), "");
+        assert_eq!(mask("sk-123456789012"), "•••••");
+        assert_eq!(mask("sk-abcdefghijklmnop"), "sk-a•••••mnop");
     }
 
     #[test]

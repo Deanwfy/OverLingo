@@ -6,9 +6,9 @@ use tauri::State;
 #[tauri::command]
 pub fn get_credential_status(
     state: State<'_, CredentialState>,
-) -> Result<HashMap<String, bool>, String> {
+) -> Result<HashMap<String, String>, String> {
     let store = state.0.lock().map_err(|error| error.to_string())?;
-    Ok(store.status())
+    Ok(store.masked())
 }
 
 #[tauri::command]
@@ -17,12 +17,12 @@ pub fn set_provider_credential(
     secret: String,
     state: State<'_, CredentialState>,
     controller: State<'_, AppController>,
-) -> Result<HashMap<String, bool>, String> {
-    let (status, present) = {
+) -> Result<HashMap<String, String>, String> {
+    let (masked, present) = {
         let mut store = state.0.lock().map_err(|error| error.to_string())?;
         store.set(&provider, &secret)?;
-        (store.status(), store.has(&provider))
+        (store.masked(), store.has(&provider))
     };
     controller.credentials_changed(&provider, present);
-    Ok(status)
+    Ok(masked)
 }
