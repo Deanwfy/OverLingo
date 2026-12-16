@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
+use tokio_tungstenite::tungstenite::http::header::{HeaderValue, AUTHORIZATION};
 
 pub type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -31,13 +33,15 @@ pub fn close_reason(frame: Option<tokio_tungstenite::tungstenite::protocol::Clos
     )
 }
 
-/// Opens a provider's websocket, or returns `None` when the session is stopped first. The
-/// error is the transport's or the server's own; callers redact their secrets from it.
+/// Opens a provider's websocket, or returns `None` when the session is stopped first. Every
+/// provider takes its key as a bearer token on the upgrade request, never inside a message.
 pub async fn dial(
     log: &SessionLog,
-    request: impl IntoClientRequest + Unpin,
+    url: &str,
+    api_key: &str,
     stop_rx: &mut mpsc::UnboundedReceiver<()>,
 ) -> Result<Option<Socket>, String> {
+    let request = bearer_request(url, api_key)?;
     log.log("websocket_handshake_start");
     let connect = tokio::time::timeout(
         Duration::from_secs(14),
@@ -56,6 +60,17 @@ pub async fn dial(
             Ok(None)
         }
     }
+}
+
+fn bearer_request(url: &str, api_key: &str) -> Result<Request, String> {
+    let mut request = url
+        .into_client_request()
+        .map_err(|error| format!("websocket request: {error}"))?;
+    let mut value = HeaderValue::from_str(&format!("Bearer {api_key}"))
+        .map_err(|_| "API key contains characters a request header cannot carry".to_string())?;
+    value.set_sensitive(true);
+    request.headers_mut().insert(AUTHORIZATION, value);
+    Ok(request)
 }
 
 /// What every translator reports, whatever its wire protocol. Providers speak this so the
@@ -187,6 +202,15 @@ pub trait Connection: Send {
     fn stop(&self);
 }
 
+fn redact(message: String, secrets: &[String]) -> String {
+    secrets
+        .iter()
+        .filter(|secret| !secret.is_empty())
+        .fold(message, |message, secret| {
+            message.replace(secret.as_str(), "[redacted]")
+        })
+}
+
 /// Every open connection, of every provider, behind ids the controller treats as opaque.
 /// An entry drops itself when its task ends, so audio can never reach a closed one.
 #[derive(Default)]
@@ -197,11 +221,13 @@ pub struct ProviderState {
 
 impl ProviderState {
     /// Runs one session: `details` opens its log, and however `run` ends, the controller
-    /// hears `Closed` last, preceded by the error if there was one.
+    /// hears `Closed` last, preceded by the error if there was one. Any of `secrets` the
+    /// error echoes is masked before it is logged or shown.
     pub fn start<F>(
         &self,
         provider: &'static str,
         details: String,
+        secrets: Vec<String>,
         connection: impl Connection + 'static,
         events: Events,
         run: impl FnOnce(SessionLog, Events) -> F + Send + 'static,
@@ -223,6 +249,7 @@ impl ProviderState {
             let log = SessionLog(format!("{provider}:{id}"));
             log.log(format!("start {details}"));
             if let Err(error) = run(log.clone(), events.clone()).await {
+                let error = redact(error, &secrets);
                 log.log(format!(
                     "failed error={}",
                     crate::diagnostics::field(&error)
@@ -291,6 +318,32 @@ pub(crate) fn collector() -> (Events, Collected) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_rides_the_upgrade_request_as_a_bearer_token() {
+        let request = bearer_request("wss://example.com/ws", "secret").unwrap();
+        let authorization = &request.headers()[AUTHORIZATION];
+        assert_eq!(authorization, "Bearer secret");
+        assert!(authorization.is_sensitive());
+    }
+
+    #[test]
+    fn a_key_a_header_cannot_carry_is_refused_without_echoing_it() {
+        let error = bearer_request("wss://example.com/ws", "sec\nret").unwrap_err();
+        assert!(!error.contains("sec"));
+    }
+
+    #[test]
+    fn a_failed_session_masks_every_secret_it_was_given() {
+        let secrets = vec!["test-key".into(), "workspace-secret".into(), String::new()];
+        assert_eq!(
+            redact(
+                "failed workspace-secret.cn-beijing.maas.aliyuncs.com with test-key".into(),
+                &secrets
+            ),
+            "failed [redacted].cn-beijing.maas.aliyuncs.com with [redacted]"
+        );
+    }
 
     #[test]
     fn a_refused_handshake_shows_the_reason_the_server_sent() {

@@ -4,7 +4,6 @@ use super::{
 use crate::diagnostics::field;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use futures_util::{SinkExt, StreamExt};
-use http::Request;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -74,6 +73,7 @@ pub fn start_session(
     Ok(state.start(
         "qwen",
         details,
+        vec![config.api_key.clone(), config.workspace_id.clone()],
         Session { audio_tx, stop_tx },
         events,
         move |log, events| run_session(log, config, audio_rx, stop_rx, events),
@@ -87,25 +87,8 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: Events,
 ) -> Result<(), String> {
-    let (qwen_realtime_url, qwen_host) = build_qwen_endpoint(&cfg)?;
-    let request = Request::builder()
-        .uri(qwen_realtime_url.as_str())
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
-        .header("Host", qwen_host)
-        .header("Connection", "Upgrade")
-        .header("Upgrade", "websocket")
-        .header("Sec-WebSocket-Version", "13")
-        .header(
-            "Sec-WebSocket-Key",
-            tokio_tungstenite::tungstenite::handshake::client::generate_key(),
-        )
-        .body(())
-        .map_err(|e| sanitize_error(&cfg, format!("build request: {e}")))?;
-
-    let Some(ws_stream) = dial(&log, request, &mut stop_rx)
-        .await
-        .map_err(|error| sanitize_error(&cfg, error))?
-    else {
+    let url = build_qwen_url(&cfg)?;
+    let Some(ws_stream) = dial(&log, &url, &cfg.api_key, &mut stop_rx).await? else {
         return Ok(());
     };
 
@@ -115,7 +98,7 @@ async fn run_session(
     ws_sink
         .send(Message::Text(session_update.into()))
         .await
-        .map_err(|e| sanitize_error(&cfg, format!("send session.update: {e}")))?;
+        .map_err(|e| format!("send session.update: {e}"))?;
     log.log("session_update_sent");
 
     let mut stream = Stream::default();
@@ -185,7 +168,7 @@ async fn run_session(
                             ));
                         }
                         if let Some(error) = server_error(&text) {
-                            return Err(sanitize_error(&cfg, error));
+                            return Err(error);
                         }
                         if !ready && server_event_type(&text).as_deref() == Some("session.updated") {
                             ready = true;
@@ -200,7 +183,7 @@ async fn run_session(
                     }
                     Some(Ok(_)) => {}
                     Some(Err(e)) => {
-                        return Err(sanitize_error(&cfg, format!("ws error: {e}")));
+                        return Err(format!("ws error: {e}"));
                     }
                     None => break,
                 }
@@ -211,17 +194,7 @@ async fn run_session(
     Ok(())
 }
 
-fn sanitize_error(cfg: &QwenRealtimeConfig, message: impl Into<String>) -> String {
-    let mut sanitized = message.into();
-    for secret in [&cfg.api_key, &cfg.workspace_id] {
-        if !secret.is_empty() {
-            sanitized = sanitized.replace(secret, "<redacted>");
-        }
-    }
-    sanitized
-}
-
-fn build_qwen_endpoint(cfg: &QwenRealtimeConfig) -> Result<(String, String), String> {
+fn build_qwen_url(cfg: &QwenRealtimeConfig) -> Result<String, String> {
     let model = cfg.model.trim();
     let workspace_id = cfg.workspace_id.trim();
     if workspace_id.is_empty() {
@@ -237,10 +210,9 @@ fn build_qwen_endpoint(cfg: &QwenRealtimeConfig) -> Result<(String, String), Str
     let Some(region) = crate::translators::qwen_region(&cfg.region) else {
         return Err(format!("Unsupported Qwen region: {}", cfg.region));
     };
-    let host = format!("{workspace_id}.{region}.maas.aliyuncs.com");
-
-    let url = format!("wss://{}/api-ws/v1/realtime?model={}", host, model);
-    Ok((url, host))
+    Ok(format!(
+        "wss://{workspace_id}.{region}.maas.aliyuncs.com/api-ws/v1/realtime?model={model}"
+    ))
 }
 
 fn build_session_update(cfg: &QwenRealtimeConfig) -> String {
@@ -473,10 +445,8 @@ mod tests {
     #[test]
     fn builds_workspace_beijing_endpoint() {
         let cfg = config("beijing", "ws-123", Protocol::LiveTranslate35);
-        let (url, host) = build_qwen_endpoint(&cfg).unwrap();
-        assert_eq!(host, "ws-123.cn-beijing.maas.aliyuncs.com");
         assert_eq!(
-            url,
+            build_qwen_url(&cfg).unwrap(),
             format!("wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model={QWEN35}")
         );
     }
@@ -484,7 +454,7 @@ mod tests {
     #[test]
     fn requires_workspace_id() {
         let cfg = config("beijing", "", Protocol::LiveTranslate38);
-        assert!(build_qwen_endpoint(&cfg).is_err());
+        assert!(build_qwen_url(&cfg).is_err());
     }
 
     #[test]
@@ -594,19 +564,6 @@ mod tests {
         assert_eq!(
             server_error(&error.to_string()).as_deref(),
             Some("invalid_value: Invalid language: parameter: session.translation.language")
-        );
-    }
-
-    #[test]
-    fn redacts_credentials_from_connection_errors() {
-        let cfg = config("beijing", "workspace-secret", Protocol::LiveTranslate35);
-        let error = sanitize_error(
-            &cfg,
-            "failed workspace-secret.cn-beijing.maas.aliyuncs.com with test-key",
-        );
-        assert_eq!(
-            error,
-            "failed <redacted>.cn-beijing.maas.aliyuncs.com with <redacted>"
         );
     }
 }

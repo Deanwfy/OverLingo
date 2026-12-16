@@ -2798,7 +2798,6 @@ dependencies = [
  "chrono",
  "cpal",
  "futures-util",
- "http",
  "keyring",
  "objc2",
  "objc2-app-kit",

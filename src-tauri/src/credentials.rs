@@ -14,14 +14,16 @@ impl CredentialStore {
             .map(|provider| {
                 (
                     provider.to_owned(),
-                    read_secret(&service, &account(provider)),
+                    read_secret(&service, &account(provider)).trim().to_owned(),
                 )
             })
             .collect();
         Self { service, secrets }
     }
 
+    /// Stores the key trimmed, since every consumer sends it verbatim as a header value.
     pub fn set(&mut self, provider: &str, secret: &str) -> Result<(), String> {
+        let secret = secret.trim();
         if !crate::translators::is_known_engine(provider) {
             return Err(format!("Unsupported credential provider: {provider}"));
         }
@@ -35,7 +37,7 @@ impl CredentialStore {
     }
 
     pub fn has(&self, provider: &str) -> bool {
-        !self.get(provider).trim().is_empty()
+        !self.get(provider).is_empty()
     }
 
     /// Which translators are usable right now. Serializes as `{"qwen": true, …}`, so
@@ -51,7 +53,7 @@ impl CredentialStore {
 impl CredentialStore {
     /// Seeds a secret without touching the OS keychain.
     pub fn set_for_test(&mut self, provider: &str, secret: &str) {
-        self.secrets.insert(provider.into(), secret.into());
+        self.secrets.insert(provider.into(), secret.trim().into());
     }
 }
 
@@ -111,9 +113,10 @@ mod tests {
     fn an_unset_provider_reads_as_missing() {
         let mut store = CredentialStore::default();
         assert!(!store.has("qwen"));
-        store.secrets.insert("qwen".into(), "  ".into());
+        store.set_for_test("qwen", "  ");
         assert!(!store.has("qwen"));
-        store.secrets.insert("qwen".into(), "sk-test".into());
+        store.set_for_test("qwen", "sk-test\n");
         assert!(store.has("qwen"));
+        assert_eq!(store.get("qwen"), "sk-test");
     }
 }

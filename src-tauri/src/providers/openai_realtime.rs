@@ -5,7 +5,6 @@ use crate::audio::resampler::UpsamplerTo24k;
 use crate::diagnostics::field;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use futures_util::{SinkExt, StreamExt};
-use http::Request;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -100,6 +99,7 @@ pub fn start_session(
     Ok(state.start(
         "openai",
         details,
+        vec![config.api_key.clone()],
         Session {
             audio_tx,
             stop_tx,
@@ -117,24 +117,8 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: Events,
 ) -> Result<(), String> {
-    let request = Request::builder()
-        .uri(format!("{OPENAI_REALTIME_URL}?model={}", cfg.model))
-        .header("Authorization", format!("Bearer {}", cfg.api_key))
-        .header("Host", "api.openai.com")
-        .header("Connection", "Upgrade")
-        .header("Upgrade", "websocket")
-        .header("Sec-WebSocket-Version", "13")
-        .header(
-            "Sec-WebSocket-Key",
-            tokio_tungstenite::tungstenite::handshake::client::generate_key(),
-        )
-        .body(())
-        .map_err(|e| sanitize_error(&cfg, format!("build request: {e}")))?;
-
-    let Some(ws_stream) = dial(&log, request, &mut stop_rx)
-        .await
-        .map_err(|error| sanitize_error(&cfg, error))?
-    else {
+    let url = format!("{OPENAI_REALTIME_URL}?model={}", cfg.model);
+    let Some(ws_stream) = dial(&log, &url, &cfg.api_key, &mut stop_rx).await? else {
         return Ok(());
     };
 
@@ -144,7 +128,7 @@ async fn run_session(
     ws_sink
         .send(Message::Text(session_update.into()))
         .await
-        .map_err(|e| sanitize_error(&cfg, format!("send session.update: {e}")))?;
+        .map_err(|e| format!("send session.update: {e}"))?;
 
     events.emit(Event::Ready);
 
@@ -170,7 +154,7 @@ async fn run_session(
                     "audio": b64,
                 });
                 if let Err(e) = ws_sink.send(Message::Text(evt.to_string().into())).await {
-                    return Err(sanitize_error(&cfg, format!("send audio: {e}")));
+                    return Err(format!("send audio: {e}"));
                 }
             }
 
@@ -186,7 +170,7 @@ async fn run_session(
                         break;
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(e)) => return Err(sanitize_error(&cfg, format!("ws error: {e}"))),
+                    Some(Err(e)) => return Err(format!("ws error: {e}")),
                     None => {
                         segments.commit(&events);
                         break;
@@ -203,14 +187,6 @@ async fn run_session(
     }
 
     Ok(())
-}
-
-fn sanitize_error(cfg: &OpenAiRealtimeConfig, message: String) -> String {
-    if cfg.api_key.is_empty() {
-        message
-    } else {
-        message.replace(&cfg.api_key, "[redacted]")
-    }
 }
 
 fn build_session_update(cfg: &OpenAiRealtimeConfig) -> String {
@@ -370,16 +346,5 @@ mod tests {
             [("original", "hola".into()), ("translation", "hello".into())]
         );
         assert!(!segments.due());
-    }
-
-    #[test]
-    fn redacts_credentials_from_connection_errors() {
-        let config = OpenAiRealtimeConfig {
-            api_key: "secret-key".into(),
-            model: "gpt-realtime-translate".into(),
-            target_language: "zh".into(),
-        };
-        let message = sanitize_error(&config, "request secret-key failed".into());
-        assert_eq!(message, "request [redacted] failed");
     }
 }

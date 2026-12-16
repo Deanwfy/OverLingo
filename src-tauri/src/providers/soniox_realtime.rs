@@ -50,6 +50,7 @@ pub fn start_session(
     Ok(state.start(
         "soniox",
         details,
+        vec![config.api_key.clone()],
         Session { audio_tx, stop_tx },
         events,
         move |log, events| run_session(log, config, audio_rx, stop_rx, events),
@@ -63,10 +64,7 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: Events,
 ) -> Result<(), String> {
-    let Some(ws_stream) = dial(&log, SONIOX_REALTIME_URL, &mut stop_rx)
-        .await
-        .map_err(|error| sanitize_error(&cfg, error))?
-    else {
+    let Some(ws_stream) = dial(&log, SONIOX_REALTIME_URL, &cfg.api_key, &mut stop_rx).await? else {
         return Ok(());
     };
 
@@ -75,7 +73,7 @@ async fn run_session(
     ws_sink
         .send(Message::Text(build_config(&cfg).into()))
         .await
-        .map_err(|error| sanitize_error(&cfg, format!("send config: {error}")))?;
+        .map_err(|error| format!("send config: {error}"))?;
 
     events.emit(Event::Ready);
 
@@ -96,7 +94,7 @@ async fn run_session(
 
             Some(pcm) = audio_rx.recv() => {
                 if let Err(error) = ws_sink.send(Message::Binary(pcm.into())).await {
-                    return Err(sanitize_error(&cfg, format!("send audio: {error}")));
+                    return Err(format!("send audio: {error}"));
                 }
             }
 
@@ -113,7 +111,7 @@ async fn run_session(
                     }
                     Some(Ok(_)) => {}
                     Some(Err(error)) => {
-                        return Err(sanitize_error(&cfg, format!("ws error: {error}")))
+                        return Err(format!("ws error: {error}"))
                     }
                     None => break,
                 }
@@ -122,14 +120,6 @@ async fn run_session(
     }
 
     Ok(())
-}
-
-fn sanitize_error(cfg: &SonioxRealtimeConfig, message: String) -> String {
-    if cfg.api_key.is_empty() {
-        message
-    } else {
-        message.replace(&cfg.api_key, "[redacted]")
-    }
 }
 
 /// Soniox spells two languages with their older codes.
@@ -143,7 +133,6 @@ fn soniox_code(code: &str) -> &str {
 
 fn build_config(cfg: &SonioxRealtimeConfig) -> String {
     serde_json::json!({
-        "api_key": cfg.api_key,
         "model": cfg.model,
         "audio_format": "pcm_s16le",
         "sample_rate": 16_000,
@@ -293,6 +282,8 @@ mod tests {
         assert_eq!(value["language_hints"][0], "en");
         assert_eq!(value["translation"]["target_language"], "zh");
         assert_eq!(value["enable_endpoint_detection"], true);
+        // Soniox refuses a key inside the start message from 2027-01-15.
+        assert!(value.get("api_key").is_none());
     }
 
     #[test]
