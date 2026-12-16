@@ -81,7 +81,9 @@ export function saveSession(state: PreviewState, title: string | null) {
         .flatMap(route => route.turns)
         .sort((a, b) => a.elapsed - b.elapsed);
     if (!turns.length) return;
-    const now = new Date().toISOString();
+    const started = state.startedAt || new Date().toISOString();
+    // Counted from the start by the session's own clock, as the Rust journal stamps it.
+    const now = new Date(Date.parse(started) + state.elapsedSeconds * 1000).toISOString();
     const routes = Object.entries(state.routes)
         .filter(([, route]) => route.config.enabled !== false)
         .map(([id, route]) => ({
@@ -95,16 +97,16 @@ export function saveSession(state: PreviewState, title: string | null) {
     const json: SessionRecord = {
         schema_version: 1,
         id: crypto.randomUUID(),
-        created_at: state.startedAt || now,
+        created_at: started,
         ended_at: now,
-        title: title || localTimestamp(state.startedAt || now),
+        title: title || localTimestamp(started),
         engine: routes[0]?.engine ?? '',
         source_lang: routes[0]?.source_lang ?? '',
         target_lang: routes[0]?.target_lang ?? '',
         duration_sec: state.elapsedSeconds,
         routes,
         chunks: [{
-            started_at: state.startedAt || now,
+            started_at: started,
             ended_at: now,
             segments: turns.map(turn => ({
                 ts: formatDuration(turn.elapsed),

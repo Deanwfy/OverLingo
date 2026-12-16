@@ -49,6 +49,8 @@ const demoScene = () => (demoParams().get('scene') === 'video' ? 'video' : 'meet
 const demoLayout = () => (demoParams().get('layout') === 'merged' ? 'merged' : null);
 // `?fail=system` fails that route once the demo is running, with a message long enough to wrap.
 const demoFailure = () => demoParams().get('fail');
+// `?at=2026-03-12T10:05` starts the session then instead of now, so a recording dates the same.
+const demoStart = () => new Date(demoParams().get('at') ?? Date.now());
 // `?speed=0.25` slows the demo so every frame can be captured; timing is scaled back on encode.
 const demoSpeed = () => Number(demoParams().get('speed')) || 1;
 let autostarted = false;
@@ -202,7 +204,7 @@ function setTranslation(command: Command) {
         state.overlayVisible = true;
         state.config.enabled = true;
         state.elapsedSeconds = 0;
-        state.startedAt = new Date().toISOString();
+        state.startedAt = demoStart().toISOString();
         timers.push(setTimeout(() => {
             state.translationState = 'running';
             const failing: PreviewRoute | undefined = state.routes[demoFailure() as RouteId];
@@ -212,12 +214,12 @@ function setTranslation(command: Command) {
             }
             broadcast();
         }, 180));
-        tickElapsed(state);
         playDemo(state);
     }
     broadcast();
 }
 
+// Only a resumed session ticks by the wall clock; a playing demo keeps its own time.
 function tickElapsed(state: PreviewState) {
     timers.push(setInterval(() => {
         state.elapsedSeconds += 1;
@@ -271,13 +273,28 @@ const DEMO_SCENES: Record<'meeting' | 'video', Array<[RouteId, Record<string, st
 };
 
 let demoRun = 0;
-const wait = (ms: number) => new Promise(resolve => timers.push(setTimeout(resolve, ms / demoSpeed())));
 const isCjk = (text: string) => /[㐀-鿿]/.test(text);
 // Roughly how the providers stream: Latin text by word, CJK by short runs of characters.
 const pieces = (text: string) => (isCjk(text) ? text.match(/.{1,3}/g) ?? [] : text.split(/(?<=\s)/));
 
 async function playDemo(state: PreviewState) {
     const run = ++demoRun;
+    // The session clock is advanced by these waits, never read from a timer, so every time
+    // the demo produces is the same on every run however late the browser's timers fire.
+    // A wait stops at each full second to tick the clock.
+    const started = Date.parse(state.startedAt ?? '');
+    let clock = 0;
+    const wait = async (ms: number) => {
+        for (let step; ms > 0; ms -= step) {
+            step = Math.min(ms, 1000 - clock % 1000);
+            await new Promise(resolve => timers.push(setTimeout(resolve, step / demoSpeed())));
+            clock += step;
+            if (clock % 1000 === 0) {
+                state.elapsedSeconds = clock / 1000;
+                broadcast();
+            }
+        }
+    };
     await wait(1500);
     for (const [routeId, text] of DEMO_SCENES[demoScene()]) {
         if (run !== demoRun) return;
@@ -303,7 +320,7 @@ async function playDemo(state: PreviewState) {
             routeId,
             original,
             translation,
-            timestamp: new Date().toISOString(),
+            timestamp: new Date(started + clock).toISOString(),
             elapsed: state.elapsedSeconds,
             ...route.config,
         });

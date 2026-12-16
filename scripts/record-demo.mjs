@@ -208,6 +208,10 @@ async function open({ url, width, height, stage, scale = 2 }) {
     await sleep(300);
 }
 
+// When each scene's session starts, in local time: the demo keeps its own clock from there,
+// so the dates the history shows are the same in every recording.
+const STARTS = { meeting: "2026-03-12T10:05", video: "2026-03-12T10:07" };
+
 // Overlay pages. The saved config is dropped first so one scene's layout cannot leak into
 // the next; saved sessions are kept, the history screenshot wants them.
 async function openOverlay({ scene = "meeting", speed, layout, shadow = false, chrome = "shown", panel = PANEL }) {
@@ -215,7 +219,7 @@ async function openOverlay({ scene = "meeting", speed, layout, shadow = false, c
     if (chrome !== "hidden") pad.top += TOOLBAR.height;
     await evaluate(`localStorage.removeItem("overlingo-config"); true`);
     await open({
-        url: `${origin}/stage.html?autostart&scene=${scene}&speed=${speed}${layout ? `&layout=${layout}` : ""}`,
+        url: `${origin}/stage.html?autostart&scene=${scene}&at=${STARTS[scene]}&speed=${speed}${layout ? `&layout=${layout}` : ""}`,
         width: panel.width + 2 * pad.side,
         height: panel.height + pad.top + pad.bottom,
         stage: overlayStage({ shadow, chrome, pad }),
@@ -241,10 +245,12 @@ const interval = (1000 / fps) * SLOWDOWN;
 const started = Date.now();
 while (true) {
     const slot = Date.now();
+    // Read before the frame is taken, so the last frame shows the demo as it ended.
+    const finished = (await evaluate(`document.documentElement.dataset.demoFinished`)) === "true";
     const file = join(work, `f${String(frames.length).padStart(4, "0")}.png`);
     await screenshot(file);
     frames.push({ file, t: (slot - started) / SLOWDOWN });
-    if ((await evaluate(`document.documentElement.dataset.demoFinished`)) === "true") break;
+    if (finished) break;
     const spent = Date.now() - slot;
     if (spent < interval) await sleep(interval - spent);
 }
