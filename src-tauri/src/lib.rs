@@ -79,7 +79,7 @@ pub fn run() {
             commands::session_store::read_session,
             commands::session_store::rename_session,
             commands::session_store::export_session,
-            commands::session_store::delete_session,
+            commands::session_store::delete_sessions,
             shell::windowing::show_settings_window,
             autostart::get_autostart_status,
             autostart::set_autostart_enabled,

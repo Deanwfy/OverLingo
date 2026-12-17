@@ -9,7 +9,7 @@
     gap: 13px;
 }
 
-.history-sidebar {
+.history-list {
     padding: 7px;
 }
 
@@ -23,6 +23,16 @@
     background: transparent;
     color: var(--text);
     text-align: left;
+}
+
+.history-item.pickable {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+}
+
+.history-item .tick {
+    grid-row: span 2;
+    align-self: center;
 }
 
 .history-item:hover {
@@ -64,10 +74,12 @@
     user-select: text;
 }
 
+.history-sidebar > header,
 .history-detail > header {
     position: sticky;
     top: 0;
     z-index: 1;
+    min-height: 65px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -76,6 +88,18 @@
     border-bottom: 1px solid var(--border);
     background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
     backdrop-filter: blur(16px);
+}
+
+.history-sidebar > header {
+    padding-right: 10px;
+    color: var(--secondary-text);
+    font-size: 12px;
+}
+
+.history-sidebar > header label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 .history-detail h2,

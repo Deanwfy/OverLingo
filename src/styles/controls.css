@@ -15,7 +15,8 @@
     /* Keyboard focus on what has no border to colour: an accent line as its outline. */
     button:focus-visible,
     input[type="range"]:focus-visible,
-    .switch input:focus-visible + i {
+    .switch input:focus-visible + i,
+    .tick input:focus-visible + i {
         outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
     }
 
@@ -56,29 +57,43 @@
         color: var(--text);
     }
 
-    .switch {
+    /* A switch and a tick are both a hidden checkbox with its state drawn on the <i> beside it. */
+    .switch,
+    .tick {
         position: relative;
-        width: 30px;
-        height: 18px;
         flex: none;
     }
 
-    .switch input {
+    .switch input,
+    .tick input {
         position: absolute;
         opacity: 0;
     }
 
-    .switch i {
+    .switch i,
+    .tick i {
         position: absolute;
         inset: 0;
+    }
+
+    .switch i::after,
+    .tick i::after {
+        content: "";
+        position: absolute;
+    }
+
+    .switch {
+        width: 30px;
+        height: 18px;
+    }
+
+    .switch i {
         border-radius: 999px;
         background: var(--strong-border);
         transition: background 120ms ease;
     }
 
     .switch i::after {
-        content: "";
-        position: absolute;
         top: 2px;
         left: 2px;
         width: 14px;
@@ -95,6 +110,39 @@
 
     .switch input:checked + i::after {
         transform: translateX(12px);
+    }
+
+    .tick {
+        width: 16px;
+        height: 16px;
+    }
+
+    .tick i {
+        border: 1px solid var(--strong-border);
+        border-radius: 4px;
+        background: var(--surface-solid);
+    }
+
+    .tick input:checked + i,
+    .tick input:indeterminate + i {
+        border-color: transparent;
+        background: var(--route);
+    }
+
+    .tick input:checked + i::after {
+        top: 1.5px;
+        left: 5px;
+        width: 4px;
+        height: 8px;
+        border: solid #fff;
+        border-width: 0 1.7px 1.7px 0;
+        transform: rotate(45deg);
+    }
+
+    .tick input:indeterminate + i::after {
+        inset: 6.2px 3px;
+        border-radius: 1px;
+        background: #fff;
     }
 
     .segmented {

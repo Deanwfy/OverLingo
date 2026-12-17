@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { AppState } from '../app/state.svelte';
-    import type { SessionExportMode } from '../app/types';
+    import type { SessionExportMode, SessionSummary } from '../app/types';
     import { formatDate, formatDuration } from '../app/format';
     import Icon from './Icon.svelte';
 
@@ -14,6 +14,14 @@
     let exportOpen = $state(false);
     let renaming = $state(false);
     let draftTitle = $state('');
+    let selecting = $state(false);
+    let checked = $state.raw<string[]>([]);
+    // What is ticked and still listed: a session can leave the list from the detail pane.
+    const picked = $derived.by(() => {
+        const listed = new Set(app.history.items.map(session => session.id));
+        return checked.filter(id => listed.has(id));
+    });
+    const allPicked = $derived(picked.length === app.history.items.length);
 
     $effect(() => {
         void app.history.selected?.id;
@@ -42,13 +50,33 @@
         void app.history.export(mode);
     }
 
-    async function deleteOpen() {
+    function stopSelecting() {
+        selecting = false;
+        checked = [];
+    }
+
+    function toggleAll() {
+        checked = allPicked ? [] : app.history.items.map(session => session.id);
+    }
+
+    async function confirmDelete(ids: string[], title: string) {
         const confirmed = await app.confirm.ask({
-            title: app.text('confirmDelete'),
+            title,
             detail: app.text('deleteIrreversible'),
             confirmLabel: app.text('delete'),
         });
-        if (confirmed) await app.history.delete();
+        if (confirmed) await app.history.delete(ids);
+        return confirmed;
+    }
+
+    async function deletePicked() {
+        const title = app.text('confirmDeleteMany', { count: picked.length });
+        if (await confirmDelete(picked, title)) stopSelecting();
+    }
+
+    function deleteOpen() {
+        const open = app.history.selected;
+        if (open) void confirmDelete([open.id], app.text('confirmDelete'));
     }
 
     function focusField(node: HTMLInputElement) {
@@ -59,6 +87,11 @@
 
 <svelte:document onclick={() => { exportOpen = false; }} />
 
+{#snippet summary(session: SessionSummary)}
+    <strong>{session.title}</strong>
+    <span>{formatDate(session.created_at)} · {formatDuration(session.duration_sec)}</span>
+{/snippet}
+
 <div class="preference-view history-view">
     <header class="page-heading">
         <h1>{app.text('history')}</h1>
@@ -66,24 +99,68 @@
 
     <div class="history-layout">
         <aside class="history-sidebar">
-            {#if app.history.loading}
-                <div class="history-placeholder">{app.text('loading')}</div>
-            {:else if app.history.items.length === 0}
+            {#if app.history.items.length === 0}
                 <div class="history-placeholder">
-                    <Icon name="history" size={24} />
-                    <span>{app.text('noHistory')}</span>
+                    {#if app.history.loading}
+                        {app.text('loading')}
+                    {:else}
+                        <Icon name="history" size={24} />
+                        <span>{app.text('noHistory')}</span>
+                    {/if}
                 </div>
             {:else}
-                {#each app.history.items as session}
-                    <button
-                        class:active={app.history.selected?.id === session.id}
-                        class="history-item"
-                        onclick={() => app.history.select(session)}
-                    >
-                        <strong>{session.title}</strong>
-                        <span>{formatDate(session.created_at)} · {formatDuration(session.duration_sec)}</span>
-                    </button>
-                {/each}
+                <header>
+                    {#if selecting}
+                        <label>
+                            <span class="tick">
+                                <input
+                                    type="checkbox"
+                                    aria-label={app.text('selectAll')}
+                                    checked={allPicked}
+                                    indeterminate={picked.length > 0 && !allPicked}
+                                    onchange={toggleAll}
+                                />
+                                <i></i>
+                            </span>
+                            {app.text('selectedCount', { count: picked.length })}
+                        </label>
+                        <div class="history-actions">
+                            <button
+                                class="icon-button destructive"
+                                aria-label={app.text('delete')}
+                                disabled={picked.length === 0}
+                                onclick={deletePicked}
+                            >
+                                <Icon name="trash" size={18} />
+                            </button>
+                            <button class="secondary-button" onclick={stopSelecting}>{app.text('cancel')}</button>
+                        </div>
+                    {:else}
+                        <span>{app.text('sessionCount', { count: app.history.items.length })}</span>
+                        <button class="secondary-button" onclick={() => selecting = true}>{app.text('select')}</button>
+                    {/if}
+                </header>
+                <div class="history-list">
+                    {#each app.history.items as session (session.id)}
+                        {#if selecting}
+                            <label class:active={app.history.selected?.id === session.id} class="history-item pickable">
+                                <span class="tick">
+                                    <input type="checkbox" bind:group={checked} value={session.id} />
+                                    <i></i>
+                                </span>
+                                {@render summary(session)}
+                            </label>
+                        {:else}
+                            <button
+                                class:active={app.history.selected?.id === session.id}
+                                class="history-item"
+                                onclick={() => app.history.select(session)}
+                            >
+                                {@render summary(session)}
+                            </button>
+                        {/if}
+                    {/each}
+                </div>
             {/if}
         </aside>
 

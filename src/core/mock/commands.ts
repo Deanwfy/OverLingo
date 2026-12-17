@@ -4,7 +4,7 @@ import type { AutostartStatus } from '../runtime';
 import { keysChanged } from './controller';
 import { maskedKeys, setKey } from './keys';
 import {
-    deleteSession,
+    deleteSessions,
     exportSession,
     listSessions,
     readSession,
@@ -28,8 +28,8 @@ const handlers: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands
         exportSession(id, mode, labels);
         return true;
     },
-    delete_session: ({ id }) => {
-        deleteSession(id);
+    delete_sessions: ({ ids }) => {
+        deleteSessions(ids);
         return null;
     },
 };

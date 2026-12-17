@@ -201,7 +201,7 @@ export interface Commands {
         /** False when the user dismissed the save dialog. */
         result: boolean;
     };
-    delete_session: { args: { id: string }; result: null };
+    delete_sessions: { args: { ids: string[] }; result: null };
 }
 
 export type UpdateStage =

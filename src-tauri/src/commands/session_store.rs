@@ -218,11 +218,19 @@ pub fn render_markdown(data: &SessionData, mode: ExportMode) -> String {
 }
 
 #[tauri::command]
-pub fn delete_session(app: AppHandle, id: String) -> Result<(), String> {
-    validate_id(&id)?;
-    let (md_path, json_path) = session_paths(&sessions_dir(&app)?, &id);
-    remove_if_present(md_path)?;
-    remove_if_present(json_path)
+pub fn delete_sessions(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    remove_sessions(&sessions_dir(&app)?, &ids)
+}
+
+// Every id is checked before the first file goes, so a bad one removes nothing.
+fn remove_sessions(dir: &Path, ids: &[String]) -> Result<(), String> {
+    ids.iter().try_for_each(|id| validate_id(id))?;
+    for id in ids {
+        let (md_path, json_path) = session_paths(dir, id);
+        remove_if_present(md_path)?;
+        remove_if_present(json_path)?;
+    }
+    Ok(())
 }
 
 impl RouteLabels {
@@ -425,6 +433,26 @@ mod tests {
     fn archived_markdown_keeps_both_languages() {
         let markdown = render_markdown(&sample(), ExportMode::Both);
         assert!(markdown.contains("**en**  Hello") && markdown.contains("**zh**  你好"));
+    }
+
+    #[test]
+    fn a_bad_id_among_several_removes_nothing() {
+        let dir = std::env::temp_dir().join(format!("overlingo-sessions-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let files = ["a", "b"].map(|id| session_paths(&dir, id));
+        for (md_path, json_path) in &files {
+            fs::write(md_path, "").unwrap();
+            fs::write(json_path, "").unwrap();
+        }
+        let exists = |index: usize| files[index].0.exists() || files[index].1.exists();
+
+        assert!(remove_sessions(&dir, &["a".into(), "../b".into()]).is_err());
+        assert!(exists(0) && exists(1));
+
+        remove_sessions(&dir, &["a".into(), "gone".into()]).unwrap();
+        assert!(!exists(0) && exists(1));
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

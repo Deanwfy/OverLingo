@@ -69,9 +69,9 @@ export function exportSession(id: string, mode: SessionExportMode, labels: Recor
     downloadFile(`${json.title}.txt`, renderTranscript(json, mode, labels));
 }
 
-export function deleteSession(id: string) {
+export function deleteSessions(ids: string[]) {
     const sessions = stored();
-    delete sessions[id];
+    for (const id of ids) delete sessions[id];
     writeJson(STORE, sessions);
 }
 

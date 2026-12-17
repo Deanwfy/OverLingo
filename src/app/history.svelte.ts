@@ -27,14 +27,7 @@ export class HistoryState {
     async load() {
         this.loading = true;
         try {
-            this.items = await invoke('list_sessions');
-            if (
-                this.selected
-                && !this.items.some(session => session.id === this.selected?.id)
-            ) {
-                this.selected = null;
-                this.detail = null;
-            }
+            this.show(await invoke('list_sessions'));
         } catch (error) {
             this.deps.notify(this.deps.readableError(error), true);
         } finally {
@@ -87,15 +80,22 @@ export class HistoryState {
         }
     }
 
-    async delete() {
-        if (!this.selected) return;
+    async delete(ids: string[]) {
         try {
-            await invoke('delete_session', { id: this.selected.id });
+            await invoke('delete_sessions', { ids });
+            this.show(this.items.filter(session => !ids.includes(session.id)));
+        } catch {
+            this.deps.notify(t(ids.length > 1 ? 'deleteManyFailed' : 'deleteFailed'), true);
+            // Some of them may be gone all the same.
+            await this.load();
+        }
+    }
+
+    private show(items: SessionSummary[]) {
+        this.items = items;
+        if (this.selected && !items.some(session => session.id === this.selected?.id)) {
             this.selected = null;
             this.detail = null;
-            await this.load();
-        } catch {
-            this.deps.notify(t('deleteFailed'), true);
         }
     }
 }
