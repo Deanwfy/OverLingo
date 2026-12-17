@@ -42,6 +42,7 @@ export default {
     selectSession: 'Select a session',
     delete: 'Delete',
     confirmDelete: 'Delete this subtitle session?',
+    deleteIrreversible: 'This cannot be undone.',
     deleteFailed: 'Could not delete this session',
     rename: 'Rename',
     renameFailed: 'Could not rename this session',

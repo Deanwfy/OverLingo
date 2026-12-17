@@ -42,6 +42,7 @@ export default {
     selectSession: 'Selecciona una sesión',
     delete: 'Eliminar',
     confirmDelete: '¿Eliminar esta sesión de subtítulos?',
+    deleteIrreversible: 'Esta acción no se puede deshacer.',
     deleteFailed: 'No se pudo eliminar esta sesión',
     rename: 'Renombrar',
     renameFailed: 'No se pudo renombrar esta sesión',

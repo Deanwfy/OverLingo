@@ -42,6 +42,7 @@ export default {
     selectSession: 'Chọn một phiên',
     delete: 'Xóa',
     confirmDelete: 'Xóa phiên phụ đề này?',
+    deleteIrreversible: 'Không thể hoàn tác thao tác này.',
     deleteFailed: 'Không thể xóa phiên này',
     rename: 'Đổi tên',
     renameFailed: 'Không thể đổi tên phiên này',

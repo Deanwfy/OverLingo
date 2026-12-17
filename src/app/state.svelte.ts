@@ -1,3 +1,4 @@
+import { ConfirmState } from './confirm.svelte';
 import { DEFAULT_CONFIG, DEFAULT_UPDATE_STATUS } from './defaults';
 import { HistoryState } from './history.svelte';
 import { readableRuntimeError } from '../core/errors.js';
@@ -65,6 +66,7 @@ export class AppState {
     toastVisible = $state(false);
     // Only ever replaced whole, so no need for a deep proxy.
     update = $state.raw<UpdateStatus>(DEFAULT_UPDATE_STATUS);
+    confirm = new ConfirmState();
     history = new HistoryState({
         notify: (message, error) => this.notify(message, error),
         readableError: error => this.readableError(error),

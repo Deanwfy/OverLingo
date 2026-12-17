@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { AppState } from './app/state.svelte';
+    import ConfirmDialog from './components/ConfirmDialog.svelte';
     import GeneralView from './components/GeneralView.svelte';
     import HistoryView from './components/HistoryView.svelte';
     import TopBar from './components/TopBar.svelte';
@@ -46,4 +47,6 @@
     >
         {state.toastMessage}
     </div>
+
+    <ConfirmDialog confirm={state.confirm} />
 {/if}

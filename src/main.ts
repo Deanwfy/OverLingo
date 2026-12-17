@@ -6,6 +6,7 @@ import './styles/controls.css';
 import './styles/shell.css';
 import './styles/translators.css';
 import './styles/history.css';
+import './styles/dialog.css';
 
 mount(App, {
     target: document.getElementById('app')!,

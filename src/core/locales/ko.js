@@ -42,6 +42,7 @@ export default {
     selectSession: '기록을 선택하세요',
     delete: '삭제',
     confirmDelete: '이 자막 기록을 삭제할까요?',
+    deleteIrreversible: '이 작업은 되돌릴 수 없습니다.',
     deleteFailed: '기록을 삭제할 수 없습니다',
     rename: '이름 변경',
     renameFailed: '기록의 이름을 변경할 수 없습니다',

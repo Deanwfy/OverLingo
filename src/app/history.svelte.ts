@@ -88,7 +88,7 @@ export class HistoryState {
     }
 
     async delete() {
-        if (!this.selected || !window.confirm(t('confirmDelete'))) return;
+        if (!this.selected) return;
         try {
             await invoke('delete_session', { id: this.selected.id });
             this.selected = null;

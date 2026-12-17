@@ -42,6 +42,7 @@ export default {
     selectSession: '履歴を選択してください',
     delete: '削除',
     confirmDelete: 'この字幕履歴を削除しますか？',
+    deleteIrreversible: 'この操作は取り消せません。',
     deleteFailed: '履歴を削除できませんでした',
     rename: '名前を変更',
     renameFailed: '履歴の名前を変更できませんでした',

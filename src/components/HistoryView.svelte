@@ -42,6 +42,15 @@
         void app.history.export(mode);
     }
 
+    async function deleteOpen() {
+        const confirmed = await app.confirm.ask({
+            title: app.text('confirmDelete'),
+            detail: app.text('deleteIrreversible'),
+            confirmLabel: app.text('delete'),
+        });
+        if (confirmed) await app.history.delete();
+    }
+
     function focusField(node: HTMLInputElement) {
         node.focus();
         node.select();
@@ -122,7 +131,7 @@
                         <button class="icon-button" aria-label={app.text('rename')} onclick={startRename}>
                             <Icon name="rename" size={18} />
                         </button>
-                        <button class="icon-button destructive" aria-label={app.text('delete')} onclick={() => app.history.delete()}>
+                        <button class="icon-button destructive" aria-label={app.text('delete')} onclick={deleteOpen}>
                             <Icon name="trash" size={18} />
                         </button>
                     </div>
