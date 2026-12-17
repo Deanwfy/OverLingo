@@ -36,6 +36,8 @@ export default {
     clear: 'Xóa',
     replace: 'Thay',
     cancel: 'Hủy',
+    confirmClear: 'Xóa {{name}}?',
+    confirmClearDetail: 'Không thể dùng {{provider}} cho đến khi nhập lại.',
     history: 'Lịch sử',
     loading: 'Đang tải…',
     noHistory: 'Chưa có lịch sử phụ đề',

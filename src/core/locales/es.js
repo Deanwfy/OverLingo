@@ -36,6 +36,8 @@ export default {
     clear: 'Borrar',
     replace: 'Cambiar',
     cancel: 'Cancelar',
+    confirmClear: '¿Borrar {{name}}?',
+    confirmClearDetail: '{{provider}} no se podrá usar hasta que vuelvas a introducirlo.',
     history: 'Historial',
     loading: 'Cargando…',
     noHistory: 'Aún no hay historial de subtítulos',

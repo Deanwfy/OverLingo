@@ -36,6 +36,8 @@ export default {
     clear: '清除',
     replace: '更换',
     cancel: '取消',
+    confirmClear: '清除 {{name}}？',
+    confirmClearDetail: '重新填写之前，{{provider}} 无法使用。',
     history: '历史',
     loading: '正在载入…',
     noHistory: '还没有字幕记录',

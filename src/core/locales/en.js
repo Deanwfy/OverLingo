@@ -36,6 +36,8 @@ export default {
     clear: 'Clear',
     replace: 'Replace',
     cancel: 'Cancel',
+    confirmClear: 'Clear {{name}}?',
+    confirmClearDetail: '{{provider}} cannot be used until it is entered again.',
     history: 'History',
     loading: 'Loading…',
     noHistory: 'No subtitle history yet',

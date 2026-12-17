@@ -36,6 +36,8 @@ export default {
     clear: '削除',
     replace: '変更',
     cancel: 'キャンセル',
+    confirmClear: '{{name}} を削除しますか？',
+    confirmClearDetail: '再度入力するまで、{{provider}} は使用できません。',
     history: '履歴',
     loading: '読み込み中…',
     noHistory: '字幕の履歴はまだありません',

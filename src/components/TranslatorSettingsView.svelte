@@ -9,8 +9,19 @@
     const providerOptions: string[] = providers();
     let selectedProvider = $state(providerOptions[0]);
 
+    const keyLabel = $derived(`${app.text(selectedProvider)} API Key`);
+
     const text = (key: string) => app.text(key);
     const mark = (provider: string) => provider.charAt(0).toUpperCase();
+
+    async function confirmClear(name: string, clear: () => boolean | Promise<boolean>) {
+        const confirmed = await app.confirm.ask({
+            title: app.text('confirmClear', { name }),
+            detail: app.text('confirmClearDetail', { provider: app.text(selectedProvider) }),
+            confirmLabel: app.text('clear'),
+        });
+        return confirmed && clear();
+    }
 
     function help(topic: string) {
         const url = docsUrl(selectedProvider, topic, app.resolvedLocale);
@@ -86,7 +97,7 @@
                             disabled={app.translationActive}
                             {text}
                             onsave={(value) => app.updateQwen('workspaceId', value)}
-                            onclear={() => app.updateQwen('workspaceId', '')}
+                            onclear={() => confirmClear(app.text('workspaceId'), () => app.updateQwen('workspaceId', ''))}
                         />
                     </div>
                 {/if}
@@ -103,11 +114,11 @@
                             saved={app.credentials[selectedProvider] ?? ''}
                             secret
                             placeholder={keyPlaceholder(selectedProvider)}
-                            label={`${app.text(selectedProvider)} API Key`}
+                            label={keyLabel}
                             disabled={app.translationActive}
                             {text}
                             onsave={(value) => app.saveCredential(selectedProvider, value)}
-                            onclear={() => app.clearCredential(selectedProvider)}
+                            onclear={() => confirmClear(keyLabel, () => app.clearCredential(selectedProvider))}
                         />
                     {/key}
                 </div>

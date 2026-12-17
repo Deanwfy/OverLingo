@@ -36,6 +36,8 @@ export default {
     clear: '삭제',
     replace: '변경',
     cancel: '취소',
+    confirmClear: '{{name}}을(를) 삭제할까요?',
+    confirmClearDetail: '다시 입력할 때까지 {{provider}}을(를) 사용할 수 없습니다.',
     history: '기록',
     loading: '불러오는 중…',
     noHistory: '아직 자막 기록이 없습니다',
