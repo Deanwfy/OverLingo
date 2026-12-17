@@ -152,6 +152,12 @@ body {
     text-decoration: underline;
 }
 
+/* Bare text or a bare glyph: the ring needs air the padding does not give. */
+.doc-link:focus-visible,
+.glyph-button:focus-visible {
+    outline-offset: 2px;
+}
+
 .settings-row select {
     min-width: 190px;
 }

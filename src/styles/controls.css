@@ -12,9 +12,20 @@
         padding: 0 9px;
     }
 
+    /* Keyboard focus on what has no border to colour: an accent line as its outline. */
+    button:focus-visible,
+    input[type="range"]:focus-visible,
+    .switch input:focus-visible + i {
+        outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+
+    /* A field shows focus however it came; a bordered button only to the keyboard. */
     select:focus,
-    input:not([type="checkbox"]):not([type="range"]):focus {
+    input:not([type="checkbox"]):not([type="range"]):focus,
+    .secondary-button:focus-visible,
+    .icon-button:focus-visible {
         border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+        outline: none;
         box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
@@ -25,7 +36,7 @@
     }
 
     .switch input[aria-invalid="true"] + i {
-        box-shadow: 0 0 0 2px var(--red);
+        outline: 2px solid var(--red);
     }
 
     select.compact {
