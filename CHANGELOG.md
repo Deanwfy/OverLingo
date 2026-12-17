@@ -2,6 +2,23 @@
 
 All notable changes to OverLingo are documented in this file.
 
+## [1.4.2](https://github.com/Deanwfy/OverLingo/compare/v1.4.1...v1.4.2) - 2026-12-17
+
+### Features
+
+- Take the only translator that is ready when none is chosen
+- Open and mark the setting that blocks a start
+- Group translators by provider in the subtitle settings, and name providers by brand
+- Show main window messages under the toolbar
+- Use one keyboard focus ring for all controls
+- Delete several history sessions at once
+- Ask before clearing an API key or Workspace ID
+
+### Bug Fixes
+
+- Ask before deleting a history session
+- Show each provider's own key format in the API key field
+
 ## [1.4.1](https://github.com/Deanwfy/OverLingo/compare/v1.4.0...v1.4.1) - 2026-12-16
 
 ### Bug Fixes

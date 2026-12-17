@@ -1,6 +1,6 @@
 [package]
 name = "overlingo"
-version = "1.4.1"
+version = "1.4.2"
 description = "Live two-way translation overlay"
 license = "MIT"
 edition = "2021"

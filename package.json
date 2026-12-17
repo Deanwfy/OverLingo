@@ -1,7 +1,7 @@
 {
   "name": "overlingo",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Live two-way translation overlay",
   "repository": {
     "type": "git",
