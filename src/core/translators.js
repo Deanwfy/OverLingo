@@ -65,6 +65,14 @@ const DOCS = {
     },
 };
 
+// What the empty key field shows: how a provider's keys begin. Soniox's have no prefix,
+// only letters and digits.
+const KEY_PLACEHOLDERS = { qwen: 'sk-…', openai: 'sk-…', soniox: '123…' };
+
+export function keyPlaceholder(provider) {
+    return KEY_PLACEHOLDERS[provider] ?? '';
+}
+
 export function docsUrl(provider, topic, locale) {
     const entry = DOCS[provider]?.[topic];
     return entry ? entry[locale] ?? entry.default : '';

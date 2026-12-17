@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { AppState } from '../app/state.svelte';
-    import { docsUrl, providers } from '../core/translators.js';
+    import { docsUrl, keyPlaceholder, providers } from '../core/translators.js';
     import { openExternal } from '../core/runtime.js';
     import Icon from './Icon.svelte';
     import SavedField from './SavedField.svelte';
@@ -102,7 +102,7 @@
                         <SavedField
                             saved={app.credentials[selectedProvider] ?? ''}
                             secret
-                            placeholder="sk-…"
+                            placeholder={keyPlaceholder(selectedProvider)}
                             label={`${app.text(selectedProvider)} API Key`}
                             disabled={app.translationActive}
                             {text}
