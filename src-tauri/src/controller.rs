@@ -232,6 +232,10 @@ impl ControllerActor {
     }
 
     async fn run(mut self, mut receiver: mpsc::UnboundedReceiver<Action>) {
+        // What can start may have changed while the app was not running.
+        if self.adopt_only_ready_engine() {
+            self.save_config();
+        }
         // The box comes back if it was showing at the last quit.
         if self.config.overlay.enabled {
             self.set_overlay_visible(true, false);

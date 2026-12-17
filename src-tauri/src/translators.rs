@@ -242,13 +242,23 @@ pub(crate) fn ready_engines(
     credentials: &CredentialStore,
 ) -> HashMap<String, bool> {
     engine_ids()
-        .map(|id| {
-            (
-                id.to_owned(),
-                start_blocker(id, config, credentials).is_none(),
-            )
-        })
+        .map(|id| (id.to_owned(), is_ready(id, config, credentials)))
         .collect()
+}
+
+fn is_ready(id: &str, config: &AppConfig, credentials: &CredentialStore) -> bool {
+    start_blocker(id, config, credentials).is_none()
+}
+
+/// The engine a route with no translator takes: the only one that can dial. Between
+/// several there is a choice to make, and what it costs, so none is taken.
+pub(crate) fn only_ready_engine(
+    config: &AppConfig,
+    credentials: &CredentialStore,
+) -> Option<&'static str> {
+    let mut ready = engine_ids().filter(|id| is_ready(id, config, credentials));
+    let engine = ready.next()?;
+    ready.next().is_none().then_some(engine)
 }
 
 /// Two routes whose fingerprints match can keep their websockets across a settings change.
@@ -391,6 +401,21 @@ mod tests {
 
         config.qwen.workspace_id = "ws-123".into();
         assert!(ready_engines(&config, &credentials)["qwen"]);
+    }
+
+    #[test]
+    fn an_engine_is_taken_for_granted_only_while_it_is_the_only_one_ready() {
+        let mut config = AppConfig::default();
+        let mut credentials = CredentialStore::default();
+        assert_eq!(only_ready_engine(&config, &credentials), None);
+
+        // Qwen has a key but no workspace ID, so Soniox is the only one that can start.
+        credentials.set_for_test("qwen", "sk-test");
+        credentials.set_for_test("soniox", "sk-test");
+        assert_eq!(only_ready_engine(&config, &credentials), Some("soniox"));
+
+        config.qwen.workspace_id = "ws-123".into();
+        assert_eq!(only_ready_engine(&config, &credentials), None);
     }
 
     #[test]

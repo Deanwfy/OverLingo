@@ -204,6 +204,23 @@ impl AppConfig {
         dropped
     }
 
+    /// Routes still without a translator take `engine`'s default model; says whether any did.
+    pub fn adopt_engine(&mut self, engine: &str) -> bool {
+        let model = crate::translators::default_model(engine);
+        if model.is_empty() {
+            return false;
+        }
+        let mut adopted = false;
+        for route in [&mut self.routes.system, &mut self.routes.microphone] {
+            if route.model.is_empty() {
+                route.model = model.into();
+                route.engine = engine.into();
+                adopted = true;
+            }
+        }
+        adopted
+    }
+
     pub fn normalized(mut self) -> Self {
         self.normalize();
         self
@@ -459,6 +476,23 @@ mod tests {
         let unknown = unknown.normalized();
         assert_eq!(unknown.routes.system.model, "");
         assert_eq!(unknown.routes.system.engine, "");
+    }
+
+    #[test]
+    fn only_the_routes_without_a_translator_take_the_engine_offered() {
+        let openai = crate::translators::default_model("openai");
+        let mut config = AppConfig::default();
+        config.routes.microphone.model = openai.into();
+        config.routes.microphone.engine = "openai".into();
+
+        assert!(config.adopt_engine("soniox"));
+        assert_eq!(config.routes.system.engine, "soniox");
+        assert_eq!(
+            config.routes.system.model,
+            crate::translators::default_model("soniox")
+        );
+        assert_eq!(config.routes.microphone.model, openai);
+        assert!(!config.adopt_engine("qwen"));
     }
 
     #[test]

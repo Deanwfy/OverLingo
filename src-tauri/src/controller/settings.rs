@@ -2,8 +2,7 @@ use super::model::{OverlaySettingsPatch, QwenSettingsPatch, RouteSettingsPatch};
 use super::{enabled_route_ids, route_config, route_config_mut, Action, ControllerActor};
 use crate::app_config::{is_overlay_layout, normalize_overlay, ApplicationReference, RouteConfig};
 use crate::audio::capture;
-use crate::credentials::CredentialState;
-use crate::translators::{engine_of, route_config_error, start_blocker};
+use crate::translators::{engine_of, only_ready_engine, route_config_error, start_blocker};
 use tauri::Manager;
 
 impl ControllerActor {
@@ -113,10 +112,21 @@ impl ControllerActor {
     /// Only a key cleared in the app unsets its routes. One that goes missing behind the
     /// app's back may be an unreadable keychain, so the choice is kept for its return.
     pub(super) fn credentials_changed(&mut self, provider: &str, present: bool) {
-        if !present && self.config.drop_engine(provider) {
+        let dropped = !present && self.config.drop_engine(provider);
+        let adopted = self.adopt_only_ready_engine();
+        if dropped || adopted {
             self.save_config();
+            self.reconfigure_if_active();
         }
         self.publish();
+    }
+
+    /// With one engine able to start there is nothing to choose, so a route that has no
+    /// translator takes it. Says whether a route changed.
+    pub(super) fn adopt_only_ready_engine(&mut self) -> bool {
+        self.with_credentials(|store| only_ready_engine(&self.config, store))
+            .flatten()
+            .is_some_and(|engine| self.config.adopt_engine(engine))
     }
 
     pub(super) fn update_qwen_settings(&mut self, patch: QwenSettingsPatch) {
@@ -129,6 +139,7 @@ impl ControllerActor {
         if let Some(workspace_id) = patch.workspace_id {
             self.config.qwen.workspace_id = workspace_id.trim().into();
         }
+        self.adopt_only_ready_engine();
         self.save_config();
         self.reconfigure_if_active();
         self.publish();
@@ -237,19 +248,21 @@ impl ControllerActor {
         if enabled.is_empty() {
             return Some("chooseAudioSource");
         }
-        let credentials = self.app.state::<CredentialState>().0.lock().ok()?.clone();
-        for route_id in enabled {
-            let route = self.route_config(route_id)?;
-            if let Some(code) =
-                route_config_error(&route.model, &route.source_language, &route.target_language)
-            {
-                return Some(code);
+        self.with_credentials(|credentials| {
+            for route_id in enabled {
+                let route = self.route_config(route_id)?;
+                if let Some(code) =
+                    route_config_error(&route.model, &route.source_language, &route.target_language)
+                {
+                    return Some(code);
+                }
+                if let Some(code) = start_blocker(&route.engine, &self.config, credentials) {
+                    return Some(code);
+                }
             }
-            if let Some(code) = start_blocker(&route.engine, &self.config, &credentials) {
-                return Some(code);
-            }
-        }
-        None
+            None
+        })
+        .flatten()
     }
 
     pub(super) fn save_config(&mut self) {

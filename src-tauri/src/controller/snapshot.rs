@@ -2,7 +2,7 @@ use super::model::{CaptureCapabilities, CaptureSnapshot, ControllerSnapshot, Rou
 use super::state::{RouteState, TranslationState};
 use super::transcript::TranscriptDraft;
 use super::{ControllerActor, ROUTE_IDS};
-use crate::credentials::CredentialState;
+use crate::credentials::{CredentialState, CredentialStore};
 use std::collections::HashMap;
 use tauri::Manager;
 
@@ -90,12 +90,17 @@ impl ControllerActor {
     }
 
     fn ready_engines(&self) -> HashMap<String, bool> {
-        self.app
-            .try_state::<CredentialState>()
-            .and_then(|state| {
-                let store = state.0.lock().ok()?;
-                Some(crate::translators::ready_engines(&self.config, &store))
-            })
+        self.with_credentials(|store| crate::translators::ready_engines(&self.config, store))
             .unwrap_or_default()
+    }
+
+    /// Reads the stored keys, or `None` when they cannot be reached.
+    pub(super) fn with_credentials<T>(
+        &self,
+        read: impl FnOnce(&CredentialStore) -> T,
+    ) -> Option<T> {
+        let state = self.app.try_state::<CredentialState>()?;
+        let store = state.0.lock().ok()?;
+        Some(read(&store))
     }
 }
