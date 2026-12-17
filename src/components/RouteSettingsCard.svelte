@@ -47,10 +47,21 @@
     function translatorOptions(route: RouteConfig) {
         return ready.map(entry => ({
             id: entry.id,
+            provider: entry.provider,
             name: entry.name
                 + (supportsPair(entry.id, route.sourceLanguage, route.targetLanguage)
                     ? ''
                     : ` · ${t('unsupportedLanguages')}`),
+        }));
+    }
+
+    // Under the name the provider's page in the main window carries, so the key set up
+    // there and the models it brings read as one thing.
+    function translatorGroups(route: RouteConfig) {
+        const options = translatorOptions(route);
+        return [...new Set(options.map(entry => entry.provider))].map(provider => ({
+            provider,
+            entries: options.filter(entry => entry.provider === provider),
         }));
     }
 
@@ -218,8 +229,12 @@
             {#if !selectedModel}
                 <option value="" disabled>{t(ready.length ? 'chooseTranslator' : 'noTranslator')}</option>
             {/if}
-            {#each translatorOptions(route) as entry}
-                <option value={entry.id}>{entry.name}</option>
+            {#each translatorGroups(route) as { provider, entries }}
+                <optgroup label={t(provider)}>
+                    {#each entries as entry}
+                        <option value={entry.id}>{entry.name}</option>
+                    {/each}
+                </optgroup>
             {/each}
         </select>
     </label>

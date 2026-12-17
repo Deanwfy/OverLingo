@@ -39,7 +39,8 @@
 
     /* WebView2 does not consistently apply the inherited colour scheme to the native
        popup, which can otherwise leave white option text on white. */
-    select option {
+    select option,
+    select optgroup {
         background: var(--surface-solid);
         color: var(--text);
     }

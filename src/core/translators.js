@@ -2,7 +2,8 @@ import CATALOG from './translators.json' with { type: 'json' };
 
 // One entry per model, shared with the backend (notes on the data sit beside its loader in
 // translators.rs). A provider with several models contributes several entries, so the
-// translator picker is a flat list and never has to nest a second dropdown. `name` spells
+// translator picker is one list grouped by provider and never has to nest a second
+// dropdown. `name` spells
 // out the product and version exactly as the provider publishes it, and `provider` names
 // who owns the API key.
 
