@@ -1,6 +1,7 @@
 use crate::geometry::Rect;
 use crate::persistence::{read_config, write_config};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use tauri::AppHandle;
 
 const SCHEMA_VERSION: u32 = 1;
@@ -191,8 +192,34 @@ impl AppConfig {
         write_config(app, CONFIG_FILE, &self.clone().normalized())
     }
 
+    /// Routes follow which engines can start, from how that stood (`was`) to how it stands
+    /// (`now`): an engine that stopped being ready frees its routes, and a free route takes
+    /// the only one ready, there being nothing to choose. One never seen ready, as behind
+    /// a keychain that could not be read at launch, keeps its routes, so the choice is
+    /// there when it returns. Says whether a route changed.
+    pub fn follow_ready(
+        &mut self,
+        was: &HashMap<String, bool>,
+        now: &HashMap<String, bool>,
+    ) -> bool {
+        let ready = |engines: &HashMap<String, bool>, engine: &str| {
+            engines.get(engine).is_some_and(|ready| *ready)
+        };
+        let mut changed = false;
+        for engine in was.keys() {
+            if ready(was, engine) && !ready(now, engine) {
+                changed |= self.drop_engine(engine);
+            }
+        }
+        let mut left = now.keys().filter(|engine| ready(now, engine));
+        if let (Some(only), None) = (left.next(), left.next()) {
+            changed |= self.adopt_engine(only);
+        }
+        changed
+    }
+
     /// Routes on `engine` lose their translator; says whether any did.
-    pub fn drop_engine(&mut self, engine: &str) -> bool {
+    fn drop_engine(&mut self, engine: &str) -> bool {
         let mut dropped = false;
         for route in [&mut self.routes.system, &mut self.routes.microphone] {
             if route.engine == engine {
@@ -205,7 +232,7 @@ impl AppConfig {
     }
 
     /// Routes still without a translator take `engine`'s default model; says whether any did.
-    pub fn adopt_engine(&mut self, engine: &str) -> bool {
+    fn adopt_engine(&mut self, engine: &str) -> bool {
         let model = crate::translators::default_model(engine);
         if model.is_empty() {
             return false;
@@ -496,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_a_key_unsets_the_routes_on_that_translator() {
+    fn dropping_a_translator_unsets_only_the_routes_on_it() {
         let openai = crate::translators::default_model("openai");
         let mut config = AppConfig::default();
         config.routes.system.model = crate::translators::default_model("qwen").into();
@@ -508,6 +535,61 @@ mod tests {
         assert_eq!(config.routes.system.engine, "");
         assert_eq!(config.routes.microphone.model, openai);
         assert!(!config.drop_engine("qwen"));
+    }
+
+    fn readiness(ready: &[&str]) -> HashMap<String, bool> {
+        ["qwen", "openai", "soniox"]
+            .into_iter()
+            .map(|engine| (engine.to_owned(), ready.contains(&engine)))
+            .collect()
+    }
+
+    fn engines(config: &AppConfig) -> [&str; 2] {
+        [
+            config.routes.system.engine.as_str(),
+            config.routes.microphone.engine.as_str(),
+        ]
+    }
+
+    #[test]
+    fn routes_follow_the_engines_that_can_start() {
+        let mut config = AppConfig::default();
+        let nothing = readiness(&[]);
+        assert_eq!(engines(&config), ["", ""]);
+
+        // The first one ready is taken: there is nothing to choose between.
+        assert!(config.follow_ready(&nothing, &readiness(&["soniox"])));
+        assert_eq!(engines(&config), ["soniox", "soniox"]);
+
+        // More becoming ready changes no choice already made.
+        let all = readiness(&["soniox", "openai", "qwen"]);
+        assert!(!config.follow_ready(&readiness(&["soniox"]), &all));
+        assert_eq!(engines(&config), ["soniox", "soniox"]);
+
+        // Losing the one in use with two left is a choice again, so none is made.
+        let two = readiness(&["openai", "qwen"]);
+        assert!(config.follow_ready(&all, &two));
+        assert_eq!(engines(&config), ["", ""]);
+
+        // Down to one, the free routes take it.
+        assert!(config.follow_ready(&two, &readiness(&["qwen"])));
+        assert_eq!(engines(&config), ["qwen", "qwen"]);
+
+        // Losing the last one leaves them free.
+        assert!(config.follow_ready(&readiness(&["qwen"]), &nothing));
+        assert_eq!(engines(&config), ["", ""]);
+    }
+
+    /// An unreadable keychain at launch looks like nothing being ready; the choice has to
+    /// survive it, and a change that leaves readiness alone must not touch it either.
+    #[test]
+    fn an_engine_never_seen_ready_keeps_its_routes() {
+        let mut config = AppConfig::default();
+        config.follow_ready(&readiness(&[]), &readiness(&["qwen"]));
+
+        assert!(!config.follow_ready(&HashMap::new(), &readiness(&[])));
+        assert!(!config.follow_ready(&readiness(&[]), &readiness(&[])));
+        assert_eq!(engines(&config), ["qwen", "qwen"]);
     }
 
     /// Normalize runs on every save, so it must never rewrite a pair the user chose.

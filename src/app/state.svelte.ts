@@ -73,6 +73,7 @@ export class AppState {
     private unsubscribeController: (() => void) | null = null;
     private unsubscribeUpdates: Array<() => void> = [];
     private lastNoticeId = 0;
+    private lastRefusal = 0;
 
     get autostartEnabled() {
         return this.autostartStatus === 'enabled';
@@ -321,11 +322,17 @@ export class AppState {
             this.drafts[routeId] = { ...route.draft };
         }
         setLocale(snapshot.locale);
+        const block = snapshot.startBlock;
+        // The window was opened for this one; a refusal that is the panel's stays there.
+        if (block?.place === 'translators' && block.attempt !== this.lastRefusal) {
+            this.lastRefusal = block.attempt;
+            this.view = 'translation';
+            this.notify(this.text(block.code), true);
+        }
         const notice = snapshot.notice;
         if (notice && notice.id !== this.lastNoticeId) {
             this.lastNoticeId = notice.id;
-            const message = notice.code ? this.text(notice.code) : this.readableError(notice.message);
-            this.notify(message, true);
+            this.notify(this.readableError(notice.message), true);
         }
     }
 

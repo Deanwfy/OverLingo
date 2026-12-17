@@ -21,7 +21,9 @@ mod transcript;
 
 use clock::SessionClock;
 use journal::Journal;
-use model::{ControllerNotice, ControllerSnapshot, OverlaySettingsPatch, TranslationCommand};
+use model::{
+    ControllerNotice, ControllerSnapshot, OverlaySettingsPatch, Place, TranslationCommand,
+};
 use provider::Event as ProviderEvent;
 use route::{ActiveRoute, Draining};
 use state::TranslationState;
@@ -90,12 +92,9 @@ impl AppController {
             .map_err(|_| "Application controller is unavailable".into())
     }
 
-    /// Surfaces pick up the new set of usable translators, and a cleared key frees its routes.
-    pub fn credentials_changed(&self, provider: &str, present: bool) {
-        let _ = self.sender.send(Action::CredentialsChanged {
-            provider: provider.to_owned(),
-            present,
-        });
+    /// Surfaces pick up the new set of usable translators, and the routes follow it.
+    pub fn credentials_changed(&self) {
+        let _ = self.sender.send(Action::CredentialsChanged);
     }
 
     fn subscribe(
@@ -166,10 +165,7 @@ pub(crate) enum Action {
         version: u64,
     },
     CaptureOptionsLoaded(Result<(Vec<CapturableApplication>, Vec<String>), String>),
-    CredentialsChanged {
-        provider: String,
-        present: bool,
-    },
+    CredentialsChanged,
     Tick(u64),
     SaveConfig(u64),
     OverlayFrame(Rect),
@@ -197,6 +193,10 @@ struct ControllerActor {
     sequence: u64,
     session_generation: u64,
     save_generation: u64,
+    /// Which engines can dial, as `settle_routes` last found them.
+    ready_engines: HashMap<String, bool>,
+    /// The number of the last refused start, until that start would go through.
+    refused_start: Option<u64>,
     notice: Option<ControllerNotice>,
 }
 
@@ -227,13 +227,15 @@ impl ControllerActor {
             sequence: 0,
             session_generation: 0,
             save_generation: 0,
+            ready_engines: HashMap::new(),
+            refused_start: None,
             notice: None,
         }
     }
 
     async fn run(mut self, mut receiver: mpsc::UnboundedReceiver<Action>) {
         // What can start may have changed while the app was not running.
-        if self.adopt_only_ready_engine() {
+        if self.settle_routes() {
             self.save_config();
         }
         // The box comes back if it was showing at the last quit.
@@ -272,13 +274,11 @@ impl ControllerActor {
                             self.capture_applications = applications;
                             self.capture_microphones = microphones;
                         }
-                        Err(error) => self.set_notice(None, error),
+                        Err(error) => self.set_notice(error),
                     }
                     self.publish();
                 }
-                Action::CredentialsChanged { provider, present } => {
-                    self.credentials_changed(&provider, present)
-                }
+                Action::CredentialsChanged => self.credentials_changed(),
                 Action::Tick(generation) => self.tick(generation),
                 Action::SaveConfig(generation) => {
                     if generation == self.save_generation {
@@ -348,9 +348,14 @@ impl ControllerActor {
         if self.translation_state.is_active() {
             return;
         }
-        if let Some(code) = self.validate_start() {
-            self.set_notice(Some(code), String::new());
-            let _ = crate::shell::show_settings(&self.app);
+        if let Some((_, place)) = self.start_blocker() {
+            self.refused_start = Some(self.next_sequence());
+            match place {
+                Place::Route(_) => self.show_overlay_panel(),
+                Place::Translators => {
+                    let _ = crate::shell::show_settings(&self.app);
+                }
+            }
             self.publish();
             return;
         }
@@ -367,7 +372,7 @@ impl ControllerActor {
         self.open_enabled_routes();
         self.set_overlay_visible(true, true);
         if let Some(error) = save_error {
-            self.set_notice(None, error);
+            self.set_notice(error);
         }
         self.publish();
     }
@@ -408,7 +413,7 @@ impl ControllerActor {
         let save_error = self.close_journal();
         self.session_clock.reset();
         if let Some(error) = save_error {
-            self.set_notice(None, error);
+            self.set_notice(error);
         }
     }
 
@@ -475,13 +480,9 @@ impl ControllerActor {
         self.sequence
     }
 
-    fn set_notice(&mut self, code: Option<&str>, message: String) {
+    fn set_notice(&mut self, message: String) {
         let id = self.next_sequence();
-        self.notice = Some(ControllerNotice {
-            id,
-            code: code.map(str::to_owned),
-            message,
-        });
+        self.notice = Some(ControllerNotice { id, message });
     }
 }
 
@@ -510,6 +511,7 @@ fn enabled_route_ids(config: &AppConfig) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use super::model::StartBlock;
     use super::*;
 
     #[test]
@@ -526,6 +528,28 @@ mod tests {
         assert_eq!(route_id, "system");
         assert_eq!(patch.source_language.as_deref(), Some("ja"));
         assert_eq!(patch.target_language.as_deref(), Some("ko"));
+    }
+
+    #[test]
+    fn a_refused_start_names_its_place_beside_the_code() {
+        let block = |code, place| {
+            serde_json::to_value(StartBlock {
+                attempt: 7,
+                code,
+                place,
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            block("chooseTranslator", Place::Route(Some(SYSTEM_ROUTE))),
+            serde_json::json!({
+                "attempt": 7, "code": "chooseTranslator", "place": "route", "id": "system"
+            })
+        );
+        assert_eq!(
+            block("noTranslator", Place::Translators),
+            serde_json::json!({ "attempt": 7, "code": "noTranslator", "place": "translators" })
+        );
     }
 
     #[test]

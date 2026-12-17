@@ -1,16 +1,30 @@
-use super::model::{CaptureCapabilities, CaptureSnapshot, ControllerSnapshot, RouteSnapshot};
+use super::model::{
+    CaptureCapabilities, CaptureSnapshot, ControllerSnapshot, RouteSnapshot, StartBlock,
+};
 use super::state::{RouteState, TranslationState};
 use super::transcript::TranscriptDraft;
 use super::{ControllerActor, ROUTE_IDS};
 use crate::credentials::{CredentialState, CredentialStore};
-use std::collections::HashMap;
 use tauri::Manager;
 
 const VISIBLE_TURNS: usize = 24;
 
 impl ControllerActor {
     pub(super) fn publish(&mut self) {
-        let snapshot = self.build_snapshot();
+        // A refusal stands only until the start it refused would go through, and names
+        // whatever is in the way by then.
+        let start_block = self.refused_start.and_then(|attempt| {
+            let (code, place) = self.start_blocker()?;
+            Some(StartBlock {
+                attempt,
+                code,
+                place,
+            })
+        });
+        if start_block.is_none() {
+            self.refused_start = None;
+        }
+        let snapshot = self.build_snapshot(start_block);
         if let Ok(mut current) = self.snapshot.lock() {
             *current = Some(snapshot.clone());
         }
@@ -28,7 +42,7 @@ impl ControllerActor {
         );
     }
 
-    fn build_snapshot(&self) -> ControllerSnapshot {
+    fn build_snapshot(&self, start_block: Option<StartBlock>) -> ControllerSnapshot {
         let routes = ROUTE_IDS
             .into_iter()
             .map(|route_id| {
@@ -67,8 +81,9 @@ impl ControllerActor {
                 microphones: self.capture_microphones.clone(),
                 loading: self.capture_loading,
             },
-            ready_engines: self.ready_engines(),
+            ready_engines: self.ready_engines.clone(),
             routes,
+            start_block,
             notice: self.notice.clone(),
         }
     }
@@ -86,11 +101,6 @@ impl ControllerActor {
             .iter()
             .find(|session| session.route_id == route_id)
             .map(|session| session.assembler.draft.clone())
-            .unwrap_or_default()
-    }
-
-    fn ready_engines(&self) -> HashMap<String, bool> {
-        self.with_credentials(|store| crate::translators::ready_engines(&self.config, store))
             .unwrap_or_default()
     }
 

@@ -138,8 +138,31 @@ export interface ControllerSnapshot {
         turns: TranscriptTurn[];
         draft: TranscriptDraft;
     }>;
-    notice: { id: number; code: string | null; message: string } | null;
+    startBlock: StartBlock | null;
+    notice: { id: number; message: string } | null;
 }
+
+/**
+ * A start that was refused: why, and where it is put right. It stays until that start
+ * would go through, and names whatever is in the way by then.
+ */
+export type StartBlock = {
+    /** Numbers the refusals, so another press can be told from a republish. */
+    attempt: number;
+} & (
+    | {
+        /** A route's card in the subtitle panel; every card when no route is named. */
+        place: 'route';
+        id: RouteId | null;
+        code: 'chooseAudioSource' | 'chooseTranslator' | 'invalidLanguagePair' | 'unsupportedLanguage';
+    }
+    | {
+        /** The main window's translator page: none is set up, so there is none to choose. */
+        place: 'translators';
+        /** Also the key of the message shown there. */
+        code: 'noTranslator';
+    }
+);
 
 export type SessionExportMode = 'source' | 'target' | 'both';
 

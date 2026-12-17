@@ -174,6 +174,7 @@ function snapshot(): PreviewState {
             system: route('system'),
             microphone: route('microphone'),
         },
+        startBlock: null,
         notice: null,
     };
     return controllerState;

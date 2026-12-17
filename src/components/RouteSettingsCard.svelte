@@ -26,6 +26,20 @@
         state.readyEngines[translator(route.model)?.provider ?? ''] ? route.model : '',
     );
 
+    // What a refused start points at in this card.
+    let blockedBy = $derived(
+        state.startBlock?.place === 'route' && (state.startBlock.id ?? routeId) === routeId
+            ? state.startBlock.code
+            : null,
+    );
+
+    // The end the translator cannot take; both when each is fine and it is the pair.
+    function languageBlocked(field: 'source' | 'target') {
+        if (blockedBy !== 'invalidLanguagePair' && blockedBy !== 'unsupportedLanguage') return false;
+        const taken = (end: 'source' | 'target') => accepts(route.model, end, route[`${end}Language`]);
+        return !taken(field) || taken(field === 'source' ? 'target' : 'source');
+    }
+
     // Being set up is not part of the route, so hiding a translator that is not costs no
     // reachability — the user sets it up first either way. Lacking the route's languages
     // is a relation between route fields, so those stay selectable and merely say so;
@@ -106,6 +120,7 @@
                 checked={route.enabled}
                 disabled={starting || (route.enabled && enabledCount === 1)}
                 aria-label={t(routeId === 'system' ? 'systemAudio' : 'microphone')}
+                aria-invalid={blockedBy === 'chooseAudioSource' || undefined}
                 onchange={toggleRoute}
             />
             <i></i>
@@ -159,6 +174,7 @@
             <select
                 class="compact"
                 value={route.sourceLanguage}
+                aria-invalid={languageBlocked('source') || undefined}
                 disabled={!route.enabled || starting}
                 onchange={(event) => updateLanguage('sourceLanguage', event.currentTarget.value)}
             >
@@ -179,6 +195,7 @@
             <select
                 class="compact"
                 value={route.targetLanguage}
+                aria-invalid={languageBlocked('target') || undefined}
                 disabled={!route.enabled || starting}
                 onchange={(event) => updateLanguage('targetLanguage', event.currentTarget.value)}
             >
@@ -194,11 +211,12 @@
         <select
             class="compact"
             value={selectedModel}
+            aria-invalid={blockedBy === 'chooseTranslator' || undefined}
             disabled={!route.enabled || starting || !ready.length}
             onchange={(event) => updateTranslator(event.currentTarget.value)}
         >
             {#if !selectedModel}
-                <option value="" disabled>{t('noTranslator')}</option>
+                <option value="" disabled>{t(ready.length ? 'chooseTranslator' : 'noTranslator')}</option>
             {/if}
             {#each translatorOptions(route) as entry}
                 <option value={entry.id}>{entry.name}</option>

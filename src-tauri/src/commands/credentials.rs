@@ -18,11 +18,11 @@ pub fn set_provider_credential(
     state: State<'_, CredentialState>,
     controller: State<'_, AppController>,
 ) -> Result<HashMap<String, String>, String> {
-    let (masked, present) = {
+    let masked = {
         let mut store = state.0.lock().map_err(|error| error.to_string())?;
         store.set(&provider, &secret)?;
-        (store.masked(), store.has(&provider))
+        store.masked()
     };
-    controller.credentials_changed(&provider, present);
+    controller.credentials_changed();
     Ok(masked)
 }

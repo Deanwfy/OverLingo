@@ -24,8 +24,8 @@ struct Engine {
     id: &'static str,
     /// The provider-owned settings that force a session rebuild when they change.
     fingerprint: fn(&AppConfig) -> String,
-    /// A precondition beyond holding an API key, as the notice code that blocks a start.
-    blocker: fn(&AppConfig) -> Option<&'static str>,
+    /// Whether what it needs beyond an API key is in place.
+    set_up: fn(&AppConfig) -> bool,
     open: fn(StartRequest, Events, &ProviderState) -> Result<u64, String>,
     /// Whether this provider can drive a model tagged with the given catalog protocol.
     speaks: fn(Option<&str>) -> bool,
@@ -53,14 +53,7 @@ const ENGINES: &[Engine] = &[
                 config.qwen.workspace_id.as_str()
             )
         },
-        blocker: |config| {
-            config
-                .qwen
-                .workspace_id
-                .trim()
-                .is_empty()
-                .then_some("workspaceRequired")
-        },
+        set_up: |config| !config.qwen.workspace_id.trim().is_empty(),
         open: |request, events, state| {
             qwen_realtime::start_session(
                 QwenRealtimeConfig {
@@ -81,7 +74,7 @@ const ENGINES: &[Engine] = &[
     Engine {
         id: "soniox",
         fingerprint: |_| String::new(),
-        blocker: |_| None,
+        set_up: |_| true,
         open: |request, events, state| {
             soniox_realtime::start_session(
                 SonioxRealtimeConfig {
@@ -99,7 +92,7 @@ const ENGINES: &[Engine] = &[
     Engine {
         id: "openai",
         fingerprint: |_| String::new(),
-        blocker: |_| None,
+        set_up: |_| true,
         open: |request, events, state| {
             openai_realtime::start_session(
                 OpenAiRealtimeConfig {
@@ -241,24 +234,14 @@ pub(crate) fn ready_engines(
     config: &AppConfig,
     credentials: &CredentialStore,
 ) -> HashMap<String, bool> {
-    engine_ids()
-        .map(|id| (id.to_owned(), is_ready(id, config, credentials)))
+    ENGINES
+        .iter()
+        .map(|entry| (entry.id.to_owned(), is_ready(entry, config, credentials)))
         .collect()
 }
 
-fn is_ready(id: &str, config: &AppConfig, credentials: &CredentialStore) -> bool {
-    start_blocker(id, config, credentials).is_none()
-}
-
-/// The engine a route with no translator takes: the only one that can dial. Between
-/// several there is a choice to make, and what it costs, so none is taken.
-pub(crate) fn only_ready_engine(
-    config: &AppConfig,
-    credentials: &CredentialStore,
-) -> Option<&'static str> {
-    let mut ready = engine_ids().filter(|id| is_ready(id, config, credentials));
-    let engine = ready.next()?;
-    ready.next().is_none().then_some(engine)
+fn is_ready(entry: &Engine, config: &AppConfig, credentials: &CredentialStore) -> bool {
+    credentials.has(entry.id) && (entry.set_up)(config)
 }
 
 /// Two routes whose fingerprints match can keep their websockets across a settings change.
@@ -266,17 +249,36 @@ pub(crate) fn settings_fingerprint(id: &str, config: &AppConfig) -> String {
     engine(id).map_or_else(String::new, |entry| (entry.fingerprint)(config))
 }
 
-/// A route has no translator until a known engine with a key is chosen: an unknown engine
-/// and a missing key read the same to the user, since the picker only offers keyed ones.
-pub(crate) fn start_blocker(
-    id: &str,
+/// Why a route cannot start.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Blocker {
+    /// Its own settings, as the code the start is refused with: which translator it uses,
+    /// or its languages.
+    Route(&'static str),
+    /// No translator is set up, so the route has none to choose.
+    NoTranslator,
+}
+
+/// What keeps a route from starting, if anything.
+pub(crate) fn route_blocker(
+    route: &RouteConfig,
     config: &AppConfig,
     credentials: &CredentialStore,
-) -> Option<&'static str> {
-    let Some(entry) = engine(id) else {
-        return Some("noTranslator");
-    };
-    (entry.blocker)(config).or_else(|| (!credentials.has(id)).then_some("noTranslator"))
+) -> Option<Blocker> {
+    // A translator that cannot start reads as none, here as in the picker.
+    let chosen = engine_of(&route.model).and_then(engine);
+    if chosen.is_some_and(|entry| is_ready(entry, config, credentials)) {
+        return route_config_error(&route.model, &route.source_language, &route.target_language)
+            .map(Blocker::Route);
+    }
+    let any_ready = ENGINES
+        .iter()
+        .any(|entry| is_ready(entry, config, credentials));
+    Some(if any_ready {
+        Blocker::Route("chooseTranslator")
+    } else {
+        Blocker::NoTranslator
+    })
 }
 
 /// Why a route cannot run as configured, if anything. The picker deliberately lets the user
@@ -403,49 +405,63 @@ mod tests {
         assert!(ready_engines(&config, &credentials)["qwen"]);
     }
 
+    fn route_on(engine: &str) -> RouteConfig {
+        RouteConfig {
+            engine: engine.into(),
+            model: default_model(engine).into(),
+            source_language: "en".into(),
+            target_language: "zh".into(),
+            ..RouteConfig::default()
+        }
+    }
+
+    /// A translator that cannot start reads as none: with another ready the route picks
+    /// again, and with nothing ready there is none to pick.
     #[test]
-    fn an_engine_is_taken_for_granted_only_while_it_is_the_only_one_ready() {
+    fn a_route_whose_translator_cannot_start_has_none() {
         let mut config = AppConfig::default();
         let mut credentials = CredentialStore::default();
-        assert_eq!(only_ready_engine(&config, &credentials), None);
+        let qwen = route_on("qwen");
+        let unset = RouteConfig {
+            engine: String::new(),
+            model: String::new(),
+            ..route_on("qwen")
+        };
 
-        // Qwen has a key but no workspace ID, so Soniox is the only one that can start.
+        // A key alone does not make Qwen ready.
         credentials.set_for_test("qwen", "sk-test");
+        for route in [&qwen, &unset] {
+            assert_eq!(
+                route_blocker(route, &config, &credentials),
+                Some(Blocker::NoTranslator)
+            );
+        }
+
         credentials.set_for_test("soniox", "sk-test");
-        assert_eq!(only_ready_engine(&config, &credentials), Some("soniox"));
+        for route in [&qwen, &unset] {
+            assert_eq!(
+                route_blocker(route, &config, &credentials),
+                Some(Blocker::Route("chooseTranslator"))
+            );
+        }
 
         config.qwen.workspace_id = "ws-123".into();
-        assert_eq!(only_ready_engine(&config, &credentials), None);
+        assert_eq!(route_blocker(&qwen, &config, &credentials), None);
     }
 
+    /// Whether the translator can serve them is asked only once it can start at all.
     #[test]
-    fn start_is_blocked_until_the_engine_is_usable() {
-        let mut config = AppConfig::default();
+    fn a_route_names_its_languages_once_its_translator_can_start() {
+        let route = RouteConfig {
+            target_language: "en".into(),
+            ..route_on("soniox")
+        };
         let mut credentials = CredentialStore::default();
+        credentials.set_for_test("soniox", "sk-test");
         assert_eq!(
-            start_blocker("qwen", &config, &credentials),
-            Some("workspaceRequired")
+            route_blocker(&route, &AppConfig::default(), &credentials),
+            Some(Blocker::Route("invalidLanguagePair"))
         );
-
-        config.qwen.workspace_id = "ws-123".into();
-        assert_eq!(
-            start_blocker("qwen", &config, &credentials),
-            Some("noTranslator")
-        );
-
-        credentials.set_for_test("qwen", "sk-test");
-        assert_eq!(start_blocker("qwen", &config, &credentials), None);
-        // Qwen's workspace requirement must not leak onto other engines.
-        assert_eq!(
-            start_blocker("openai", &AppConfig::default(), &credentials),
-            Some("noTranslator")
-        );
-    }
-
-    #[test]
-    fn an_unknown_engine_can_never_start() {
-        let credentials = CredentialStore::default();
-        assert!(start_blocker("gemini", &AppConfig::default(), &credentials).is_some());
     }
 
     /// The mapped id becomes part of the hostname, so a typo here is a connection failure.

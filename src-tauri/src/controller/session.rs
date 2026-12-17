@@ -546,7 +546,7 @@ impl ControllerActor {
             self.schedule_reconnect(route_id, retry);
         } else {
             self.stop_capture(route_id);
-            self.set_notice(None, error);
+            self.set_notice(error);
         }
         self.sync_translation_state();
         self.publish();
@@ -665,7 +665,7 @@ impl ControllerActor {
             if let Some(journal) = self.journal.as_mut() {
                 journal.add(turn, self.session_clock.elapsed());
                 if let Err(error) = journal.persist(&self.app) {
-                    self.set_notice(None, error);
+                    self.set_notice(error);
                 }
             }
         }

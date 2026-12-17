@@ -1,8 +1,8 @@
-use super::model::{OverlaySettingsPatch, QwenSettingsPatch, RouteSettingsPatch};
+use super::model::{OverlaySettingsPatch, Place, QwenSettingsPatch, RouteSettingsPatch};
 use super::{enabled_route_ids, route_config, route_config_mut, Action, ControllerActor};
 use crate::app_config::{is_overlay_layout, normalize_overlay, ApplicationReference, RouteConfig};
 use crate::audio::capture;
-use crate::translators::{engine_of, only_ready_engine, route_config_error, start_blocker};
+use crate::translators::{engine_of, ready_engines, route_blocker, route_config_error, Blocker};
 use tauri::Manager;
 
 impl ControllerActor {
@@ -109,24 +109,22 @@ impl ControllerActor {
         self.publish();
     }
 
-    /// Only a key cleared in the app unsets its routes. One that goes missing behind the
-    /// app's back may be an unreadable keychain, so the choice is kept for its return.
-    pub(super) fn credentials_changed(&mut self, provider: &str, present: bool) {
-        let dropped = !present && self.config.drop_engine(provider);
-        let adopted = self.adopt_only_ready_engine();
-        if dropped || adopted {
+    pub(super) fn credentials_changed(&mut self) {
+        if self.settle_routes() {
             self.save_config();
             self.reconfigure_if_active();
         }
         self.publish();
     }
 
-    /// With one engine able to start there is nothing to choose, so a route that has no
-    /// translator takes it. Says whether a route changed.
-    pub(super) fn adopt_only_ready_engine(&mut self) -> bool {
-        self.with_credentials(|store| only_ready_engine(&self.config, store))
-            .flatten()
-            .is_some_and(|engine| self.config.adopt_engine(engine))
+    /// Run after every change to a key or to an engine's settings, and once at launch.
+    /// Says whether a route changed.
+    pub(super) fn settle_routes(&mut self) -> bool {
+        let ready = self
+            .with_credentials(|store| ready_engines(&self.config, store))
+            .unwrap_or_default();
+        let was_ready = std::mem::replace(&mut self.ready_engines, ready);
+        self.config.follow_ready(&was_ready, &self.ready_engines)
     }
 
     pub(super) fn update_qwen_settings(&mut self, patch: QwenSettingsPatch) {
@@ -139,7 +137,7 @@ impl ControllerActor {
         if let Some(workspace_id) = patch.workspace_id {
             self.config.qwen.workspace_id = workspace_id.trim().into();
         }
-        self.adopt_only_ready_engine();
+        self.settle_routes();
         self.save_config();
         self.reconfigure_if_active();
         self.publish();
@@ -242,34 +240,38 @@ impl ControllerActor {
         self.publish();
     }
 
-    /// The notice code blocking a session start, if any.
-    pub(super) fn validate_start(&self) -> Option<&'static str> {
+    /// What blocks a session start, if anything: its code, and where it is put right.
+    pub(super) fn start_blocker(&self) -> Option<(&'static str, Place)> {
         let enabled = self.enabled_route_ids();
         if enabled.is_empty() {
-            return Some("chooseAudioSource");
+            return Some(("chooseAudioSource", Place::Route(None)));
         }
         self.with_credentials(|credentials| {
-            for route_id in enabled {
+            enabled.into_iter().find_map(|route_id| {
                 let route = self.route_config(route_id)?;
-                if let Some(code) =
-                    route_config_error(&route.model, &route.source_language, &route.target_language)
-                {
-                    return Some(code);
-                }
-                if let Some(code) = start_blocker(&route.engine, &self.config, credentials) {
-                    return Some(code);
-                }
-            }
-            None
+                Some(match route_blocker(route, &self.config, credentials)? {
+                    Blocker::Route(code) => (code, Place::Route(Some(route_id))),
+                    Blocker::NoTranslator => ("noTranslator", Place::Translators),
+                })
+            })
         })
         .flatten()
+    }
+
+    /// Opens the subtitle panel, bringing the subtitle box back first if it was hidden.
+    pub(super) fn show_overlay_panel(&mut self) {
+        if !self.overlay_visible {
+            self.set_overlay_visible(true, true);
+        }
+        self.load_capture_options();
+        crate::shell::overlay_chrome::set_overlay_settings_open(self.app.clone(), true);
     }
 
     pub(super) fn save_config(&mut self) {
         let saved = self.config.clone().normalized();
         match saved.save(&self.app) {
             Ok(()) => self.config = saved,
-            Err(error) => self.set_notice(None, error),
+            Err(error) => self.set_notice(error),
         }
     }
 }

@@ -114,6 +114,7 @@ pub struct ControllerSnapshot {
     pub(super) capture: CaptureSnapshot,
     pub(super) ready_engines: HashMap<String, bool>,
     pub(super) routes: HashMap<String, RouteSnapshot>,
+    pub(super) start_block: Option<StartBlock>,
     pub(super) notice: Option<ControllerNotice>,
 }
 
@@ -146,6 +147,26 @@ pub(super) struct RouteSnapshot {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ControllerNotice {
     pub(super) id: u64,
-    pub(super) code: Option<String>,
     pub(super) message: String,
+}
+
+/// A start that was refused: why, and where the user puts it right.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StartBlock {
+    /// Numbers the refusals, so a surface can tell another press from a republish.
+    pub(super) attempt: u64,
+    pub(super) code: &'static str,
+    #[serde(flatten)]
+    pub(super) place: Place,
+}
+
+/// Serializes as `"place": "route", "id": …` beside the code.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(tag = "place", content = "id", rename_all = "camelCase")]
+pub(super) enum Place {
+    /// A route's card in the subtitle panel; every card when no route is named.
+    Route(Option<&'static str>),
+    /// The main window's translator page.
+    Translators,
 }

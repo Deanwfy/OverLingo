@@ -18,6 +18,16 @@
         box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
+    /* What a refused start points at; it outranks the focus ring until put right. */
+    select[aria-invalid="true"] {
+        border-color: var(--red);
+        box-shadow: 0 0 0 3px var(--red-soft);
+    }
+
+    .switch input[aria-invalid="true"] + i {
+        box-shadow: 0 0 0 2px var(--red);
+    }
+
     select.compact {
         height: 28px;
         appearance: none;
