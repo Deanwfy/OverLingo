@@ -33,7 +33,6 @@ export default {
     supportedLanguages: '支持的语言',
     whereToFind: '去哪里找',
     save: '保存',
-    keySaved: 'API Key 已保存',
     clear: '清除',
     replace: '更换',
     cancel: '取消',

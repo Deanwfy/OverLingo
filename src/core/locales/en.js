@@ -33,7 +33,6 @@ export default {
     supportedLanguages: 'Supported languages',
     whereToFind: 'Where to find this',
     save: 'Save',
-    keySaved: 'API Key saved',
     clear: 'Clear',
     replace: 'Replace',
     cancel: 'Cancel',

@@ -36,7 +36,14 @@
         </main>
     </div>
 
-    <div class:visible={Boolean(state.toastMessage)} class:error={state.toastIsError} class="toast" role="status" aria-live="polite">
+    <div
+        class:visible={state.toastVisible}
+        class:error={state.toastIsError}
+        class="toast"
+        role="status"
+        aria-live="polite"
+        ontransitionend={() => state.toastFaded()}
+    >
         {state.toastMessage}
     </div>
 {/if}

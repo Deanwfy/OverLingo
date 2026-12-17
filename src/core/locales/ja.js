@@ -33,7 +33,6 @@ export default {
     supportedLanguages: '対応言語',
     whereToFind: '取得方法',
     save: '保存',
-    keySaved: 'API Keyを保存しました',
     clear: '削除',
     replace: '変更',
     cancel: 'キャンセル',

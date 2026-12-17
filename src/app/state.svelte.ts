@@ -61,6 +61,8 @@ export class AppState {
     elapsedSeconds = $state(0);
     toastMessage = $state('');
     toastIsError = $state(false);
+    /** Apart from the message, which stays readable while the toast fades out. */
+    toastVisible = $state(false);
     // Only ever replaced whole, so no need for a deep proxy.
     update = $state.raw<UpdateStatus>(DEFAULT_UPDATE_STATUS);
     history = new HistoryState({
@@ -272,7 +274,6 @@ export class AppState {
                 provider,
                 secret,
             });
-            this.notify(this.text('keySaved'));
             return true;
         } catch (error) {
             this.notify(this.readableError(error), true);
@@ -294,13 +295,19 @@ export class AppState {
         }
     }
 
+    /** Emptied only now, so the same message is announced again next time. */
+    toastFaded() {
+        if (!this.toastVisible) this.toastMessage = '';
+    }
+
     notify(message: string, error = false) {
         if (!message) return;
         if (this.toastTimer) clearTimeout(this.toastTimer);
         this.toastMessage = message;
         this.toastIsError = error;
+        this.toastVisible = true;
         this.toastTimer = setTimeout(() => {
-            this.toastMessage = '';
+            this.toastVisible = false;
         }, 3200);
     }
 

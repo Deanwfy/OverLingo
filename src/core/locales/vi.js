@@ -33,7 +33,6 @@ export default {
     supportedLanguages: 'Ngôn ngữ hỗ trợ',
     whereToFind: 'Tìm ở đâu',
     save: 'Lưu',
-    keySaved: 'Đã lưu API Key',
     clear: 'Xóa',
     replace: 'Thay',
     cancel: 'Hủy',
