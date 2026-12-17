@@ -1,6 +1,12 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import type { ControllerSnapshot, OverlayAction, OverlaySettingsPatch } from './app/types';
+    import type {
+        ControllerSnapshot,
+        OverlayAction,
+        OverlaySettingsPatch,
+        RouteConfig,
+        RouteId,
+    } from './app/types';
     import OverlaySettingsPanel from './components/OverlaySettingsPanel.svelte';
     import OverlayToolbar from './components/OverlayToolbar.svelte';
     import { setLocale } from './core/locale.svelte';
@@ -22,7 +28,8 @@
         view?: 'toolbar' | 'panel';
     } = $props();
 
-    let chromeState = $state<ControllerSnapshot | null>(null);
+    // Only ever replaced whole, so no need for a deep proxy.
+    let chromeState = $state.raw<ControllerSnapshot | null>(null);
     let settingsOpen = $state(false);
     let pointerOverControls = $state(false);
     let shell = $state<HTMLElement | null>(null);
@@ -92,7 +99,19 @@
     }
 
     function send(action: OverlayAction) {
+        if (action.type === 'routeSettings') showRouteChange(action.routeId, action.patch);
+        if (action.type === 'route') showRouteChange(action.routeId, { enabled: action.enabled });
         void sendControllerAction(action);
+    }
+
+    // Shown at once; the snapshot that follows confirms or corrects it.
+    function showRouteChange(routeId: RouteId, change: Partial<RouteConfig>) {
+        if (!chromeState) return;
+        const route = chromeState.routes[routeId];
+        chromeState = {
+            ...chromeState,
+            routes: { ...chromeState.routes, [routeId]: { ...route, config: { ...route.config, ...change } } },
+        };
     }
 
     function update(patch: OverlaySettingsPatch) {

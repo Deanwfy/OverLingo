@@ -58,14 +58,12 @@
     }
 
     function patchRoute(patch: Partial<RouteConfig>) {
-        Object.assign(state.routes[routeId].config, patch);
         send({ type: 'routeSettings', routeId, patch });
     }
 
     function toggleRoute() {
         const enabled = state.routes[routeId].config.enabled !== false;
         if (starting || (enabled && enabledCount === 1)) return;
-        state.routes[routeId].config.enabled = !enabled;
         send({ type: 'route', routeId, enabled: !enabled });
     }
 
