@@ -68,7 +68,6 @@ impl ControllerActor {
             locale: crate::app_config::resolve_locale(&self.config.locale),
             preferred_locale: self.config.locale.clone(),
             translation_state: self.translation_state,
-            elapsed_seconds: self.session_clock.elapsed().as_secs(),
             overlay_visible: self.overlay_visible,
             config: self.config.overlay.clone(),
             audio: self.config.audio.clone(),

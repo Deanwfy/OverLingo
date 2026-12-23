@@ -1,51 +1,37 @@
 /* Form controls shared by both windows. Everything here is drawn by us, so the two
-   windows get the same controls in the same colours; only the select popup stays native. */
+   windows get the same controls in the same colours; only the select popup stays native.
+   A control takes --fill, which the surface under it sets, so the same button is one
+   tone on a panel and another inside a row. */
 @layer controls {
+    .button,
+    .icon-button,
     select,
     input:not([type="checkbox"]):not([type="range"]) {
-        height: 32px;
-        border: 1px solid var(--border);
-        border-radius: 7px;
+        height: var(--control-height);
+        border: 0;
+        border-radius: 999px;
         outline: none;
-        background: var(--surface-solid);
+        background: var(--fill);
         color: var(--text);
-        padding: 0 9px;
+        font-size: var(--font-body);
     }
 
-    /* Keyboard focus on what has no border to colour: an accent line as its outline. */
-    button:focus-visible,
-    input[type="range"]:focus-visible,
-    .switch input:focus-visible + i,
-    .tick input:focus-visible + i {
-        outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    input:not([type="checkbox"]):not([type="range"]) {
+        padding: 0 13px;
     }
 
-    /* A field shows focus however it came; a bordered button only to the keyboard. */
-    select:focus,
-    input:not([type="checkbox"]):not([type="range"]):focus,
-    .secondary-button:focus-visible,
-    .icon-button:focus-visible {
-        border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-        outline: none;
-        box-shadow: 0 0 0 3px var(--accent-soft);
+    input::placeholder {
+        color: color-mix(in srgb, var(--text) 62%, transparent);
     }
 
-    /* What a refused start points at; it outranks the focus ring until put right. */
-    select[aria-invalid="true"] {
-        border-color: var(--red);
-        box-shadow: 0 0 0 3px var(--red-soft);
-    }
-
-    .switch input[aria-invalid="true"] + i {
-        outline: 2px solid var(--red);
-    }
-
-    select.compact {
-        height: 28px;
+    /* The closed select is ours, down to the arrow; one grey reads on both schemes. */
+    select {
         appearance: none;
         overflow: hidden;
-        padding: 0 8px;
-        font-size: 10px;
+        padding: 0 30px 0 13px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%238a8ea3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+        background-position: right 12px center;
+        background-repeat: no-repeat;
         text-overflow: ellipsis;
     }
 
@@ -53,8 +39,135 @@
        popup, which can otherwise leave white option text on white. */
     select option,
     select optgroup {
-        background: var(--surface-solid);
+        background: var(--panel);
         color: var(--text);
+    }
+
+    /* Nothing has a border to colour, so focus is a ring with air around it. A field
+       to type in shows it however focus came; what is pressed only to the keyboard. */
+    button:focus-visible,
+    :where(:root[data-keys]) select:focus,
+    input:not([type="checkbox"]):not([type="range"]):focus,
+    input[type="range"]:focus-visible,
+    .switch input:focus-visible + i,
+    .tick input:focus-visible + i {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+    }
+
+    /* What a refused start points at; it outranks the focus ring until put right. */
+    select[aria-invalid="true"],
+    .switch input[aria-invalid="true"] + i {
+        outline: 2px solid var(--danger);
+        outline-offset: 2px;
+    }
+
+    .button,
+    .icon-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: background 100ms ease, transform 180ms var(--spring);
+    }
+
+    .button {
+        padding: 0 13px;
+    }
+
+    .icon-button {
+        width: var(--control-height);
+        padding: 0;
+    }
+
+    .button:hover:not(:disabled),
+    .icon-button:hover:not(:disabled) {
+        background: var(--fill-hover);
+    }
+
+    .button:active:not(:disabled),
+    .icon-button:active:not(:disabled) {
+        transform: scale(.94);
+        transition-duration: 100ms, 80ms;
+    }
+
+    /* At most one on a page. */
+    .button.primary {
+        --fill: var(--accent);
+        padding: 0 16px;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    .button.ghost {
+        --fill: transparent;
+        color: var(--secondary-text);
+    }
+
+    .button.ghost:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--text) 8%, transparent);
+    }
+
+    .button.danger,
+    .icon-button.danger {
+        color: var(--danger-ink);
+    }
+
+    /* Only where a destructive act is being confirmed. */
+    .button.danger-fill {
+        --fill: var(--danger);
+        padding: 0 16px;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    /* Says what something is; never pressed. */
+    .tag {
+        flex: none;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--control);
+        color: var(--secondary-text);
+        font-size: var(--font-caption);
+        line-height: 15px;
+        white-space: nowrap;
+    }
+
+    /* One setting: its name, and a hint if it needs one, with the control at the end. */
+    .row {
+        --fill: var(--control-on-row);
+        min-height: var(--row-height);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 8px 8px 14px;
+        border-radius: var(--radius-row);
+        background: var(--row);
+    }
+
+    .row:has(.row-label > :nth-child(2)) {
+        min-height: 58px;
+    }
+
+    .row-label {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+        gap: 2px;
+    }
+
+    .row-label strong {
+        font-size: var(--font-body);
+        font-weight: 600;
+    }
+
+    .row-label small {
+        color: var(--secondary-text);
+        font-size: var(--font-caption);
+        line-height: 15px;
     }
 
     /* A switch and a tick are both a hidden checkbox with its state drawn on the <i> beside it. */
@@ -83,154 +196,154 @@
     }
 
     .switch {
-        width: 30px;
-        height: 18px;
+        width: 36px;
+        height: 22px;
     }
 
     .switch i {
         border-radius: 999px;
-        background: var(--strong-border);
+        background: var(--track);
         transition: background 120ms ease;
     }
 
     .switch i::after {
-        top: 2px;
-        left: 2px;
-        width: 14px;
-        height: 14px;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
         border-radius: 50%;
         background: #fff;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
-        transition: transform 120ms ease;
+        transition: transform 120ms var(--ease);
     }
 
     .switch input:checked + i {
-        background: var(--route);
+        background: var(--accent);
+    }
+
+    [data-route] .switch input:checked + i {
+        background: var(--route-fill);
     }
 
     .switch input:checked + i::after {
-        transform: translateX(12px);
+        transform: translateX(14px);
     }
 
     .tick {
-        width: 16px;
-        height: 16px;
+        width: 20px;
+        height: 20px;
     }
 
     .tick i {
-        border: 1px solid var(--strong-border);
-        border-radius: 4px;
-        background: var(--surface-solid);
-    }
-
-    .tick input:checked + i,
-    .tick input:indeterminate + i {
-        border-color: transparent;
-        background: var(--route);
-    }
-
-    .tick input:checked + i::after {
-        top: 1.5px;
-        left: 5px;
-        width: 4px;
-        height: 8px;
-        border: solid #fff;
-        border-width: 0 1.7px 1.7px 0;
-        transform: rotate(45deg);
-    }
-
-    .tick input:indeterminate + i::after {
-        inset: 6.2px 3px;
-        border-radius: 1px;
-        background: #fff;
-    }
-
-    .segmented {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 50%;
         background: var(--control);
     }
 
+    .tick input:checked + i {
+        background: var(--accent);
+    }
+
+    .tick input:checked + i::after {
+        top: 4.5px;
+        left: 7.5px;
+        width: 4px;
+        height: 8px;
+        border: solid #fff;
+        border-width: 0 1.8px 1.8px 0;
+        transform: rotate(45deg);
+    }
+
+    /* One of a few. The chosen cell is a block that slides under the labels: the element
+       sets --index to the chosen cell and --count to how many there are. The cells are
+       equal, as wide as the longest label, and the block is one of them. */
+    .segmented,
+    .primary-navigation {
+        --inset: 0px;
+        position: relative;
+        display: inline-grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        padding: var(--inset);
+    }
+
+    .segmented::before,
+    .primary-navigation::before {
+        content: "";
+        position: absolute;
+        top: var(--inset);
+        bottom: var(--inset);
+        left: var(--inset);
+        width: calc((100% - 2 * var(--inset)) / var(--count));
+        border-radius: 999px;
+        background: var(--inverse);
+        transform: translateX(calc(var(--index) * 100%));
+        transition: transform var(--slide, 160ms) var(--ease);
+    }
+
+    .segmented {
+        --inset: 3px;
+        flex: none;
+        border-radius: 999px;
+        background: var(--fill);
+    }
+
     .segmented button {
-        min-width: 90px;
-        height: 27px;
+        position: relative;
+        height: 24px;
         border: 0;
-        border-radius: 6px;
+        border-radius: 999px;
         background: transparent;
         color: var(--secondary-text);
-        padding: 0 15px;
-        font-size: 13px;
-        font-weight: 580;
+        padding: 0 12px;
+        font-size: var(--font-caption);
+        font-weight: 600;
+        white-space: nowrap;
+        transition: color 100ms ease;
     }
 
-    .segmented button.active {
-        background: var(--control-active);
-        color: var(--text);
-        box-shadow: 0 1px 4px rgba(0, 0, 0, .14);
+    .segmented button[aria-checked="true"] {
+        color: var(--on-inverse);
+        font-weight: 700;
     }
 
-    .segmented.compact button {
-        min-width: 0;
-        height: 25px;
-        padding: 0 10px;
-        font-size: 10px;
-    }
-
-    .segmented.fill {
+    /* Any of a few, each on its own: apart from one another so they do not read as a
+       single choice, and ticked when on. */
+    .chips {
+        flex: none;
         display: flex;
+        gap: 4px;
     }
 
-    .segmented.fill button {
-        flex: 1;
-    }
-
-    .secondary-button,
-    .icon-button {
+    .chips button {
+        height: var(--control-height);
         display: inline-flex;
         align-items: center;
-        justify-content: center;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--surface-solid);
-        color: var(--text);
-        font-weight: 590;
-    }
-
-    .secondary-button {
-        min-height: 32px;
+        gap: 5px;
         padding: 0 13px;
-        font-size: 12px;
-    }
-
-    .icon-button {
-        width: 32px;
-        height: 32px;
-        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: var(--fill);
         color: var(--secondary-text);
+        font-size: var(--font-body);
+        font-weight: 600;
+        white-space: nowrap;
+        transition: background 100ms ease, color 100ms ease;
     }
 
-    .secondary-button:hover,
-    .icon-button:hover {
-        background: var(--control-hover);
-    }
-
-    .secondary-button.destructive,
-    .icon-button.destructive {
-        color: var(--red);
+    .chips button[aria-pressed="true"] {
+        background: var(--inverse);
+        color: var(--on-inverse);
+        font-weight: 700;
     }
 
     /* Drawn rather than accent-color, which the engine re-tints. The fill ends under the
-       thumb, whose travel is the track minus its own width. --fill is 0 to 1. */
+       thumb, whose travel is the track minus its own width. --fill-ratio is 0 to 1. */
     input[type="range"] {
         --thumb: 14px;
         width: 100%;
         height: var(--thumb);
         margin: 0;
         appearance: none;
+        border-radius: 999px;
         background: none;
     }
 
@@ -238,8 +351,8 @@
         height: 4px;
         border-radius: 999px;
         background:
-            linear-gradient(var(--route), var(--route)) 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill, 0)) 100% no-repeat,
-            var(--strong-border);
+            linear-gradient(var(--text), var(--text)) 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill-ratio, 0)) 100% no-repeat,
+            var(--track);
     }
 
     input[type="range"]::-webkit-slider-thumb {
@@ -248,7 +361,45 @@
         margin-top: calc((4px - var(--thumb)) / 2);
         appearance: none;
         border-radius: 50%;
-        background: #fff;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+        background: var(--text);
+    }
+
+    /* Holds an icon so it can be moved on its own; the only thing that ever loops is the
+       wait for something the app has asked for. */
+    .glyph {
+        display: inline-flex;
+    }
+
+    .spinning {
+        animation: spin 900ms linear infinite;
+    }
+
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    /* It went well: the tick is drawn as it appears. 18 is a little over its length. */
+    .ticked > .icon {
+        stroke-dasharray: 18;
+        animation: tick-in 280ms var(--ease) backwards;
+    }
+
+    @keyframes tick-in {
+        from { stroke-dashoffset: 18; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .spinning,
+        .ticked > .icon {
+            animation: none;
+        }
+
+        .button,
+        .icon-button,
+        .segmented::before,
+        .primary-navigation::before,
+        .switch i::after {
+            transition: none;
+        }
     }
 }

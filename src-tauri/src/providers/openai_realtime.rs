@@ -1,6 +1,6 @@
 use super::{
-    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Joined, ProviderState,
-    SessionLog, DRAIN_LIMIT,
+    close_reason, dial, drain, judge_realtime, Connection, Event, Events, FragmentKind, Joined,
+    Probe, ProviderState, SessionLog, DRAIN_LIMIT,
 };
 use crate::audio::resampler::UpsamplerTo24k;
 use crate::diagnostics::field;
@@ -116,6 +116,18 @@ pub fn start_session(
     ))
 }
 
+fn endpoint(model: &str) -> String {
+    format!("{OPENAI_REALTIME_URL}?model={model}")
+}
+
+pub fn probe(model: &str) -> Probe {
+    Probe {
+        url: endpoint(model),
+        opening: Vec::new(),
+        judge: judge_realtime,
+    }
+}
+
 async fn run_session(
     log: SessionLog,
     cfg: OpenAiRealtimeConfig,
@@ -123,8 +135,8 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: Events,
 ) -> Result<(), String> {
-    let url = format!("{OPENAI_REALTIME_URL}?model={}", cfg.model);
-    let Some(ws_stream) = dial(&log, &url, &cfg.api_key, &mut stop_rx).await? else {
+    let Some(ws_stream) = dial(&log, &endpoint(&cfg.model), &cfg.api_key, &mut stop_rx).await?
+    else {
         return Ok(());
     };
 

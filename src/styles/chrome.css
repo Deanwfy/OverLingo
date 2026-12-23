@@ -1,6 +1,8 @@
 @layer views {
 :root {
     color-scheme: dark;
+    /* Both windows end where their margin does, so the shadow has to fit inside it. */
+    --chrome-shadow: 0 1px 3px rgba(0, 0, 0, .35);
 }
 
 html,
@@ -9,20 +11,21 @@ body {
 }
 
 /* Sized by its content; the window is resized to match. The padding is the gap to the
-   neighbouring window: the toolbar's bottom rests on the box, the panel's on the toolbar. */
+   neighbouring window: the toolbar's bottom rests on the box, and the panel's bottom on
+   the toolbar's top, which together make the same 8px. */
 .overlay-chrome-shell {
     position: absolute;
     top: 0;
-    right: 0;
+    left: 0;
     width: max-content;
-    padding: 4px 4px 6px;
+    padding: 4px 6px 8px;
     opacity: 0;
     transform: translateY(-3px);
-    transition: opacity 140ms ease, transform 140ms ease;
+    transition: opacity 140ms ease, transform 140ms var(--ease);
 }
 
 .overlay-chrome-shell[data-view='panel'] {
-    padding: 4px;
+    padding: 6px 6px 4px;
 }
 
 .overlay-chrome-shell.revealed {
@@ -31,6 +34,10 @@ body {
 }
 
 .overlay-chrome {
+    --start-fill: #5b6de0;
+    --stop-ink: #ff8585;
+    --saved-ink: #86e4b0;
+    position: relative;
     display: flex;
 }
 
@@ -38,117 +45,469 @@ body {
     cursor: grabbing;
 }
 
-/* The gaps between the buttons drag the subtitles. */
+/* The gaps between the buttons drag the subtitles. The width never changes with the
+   state, so the toolbar stays centred on the box and its buttons stay where they are. */
 .overlay-chrome nav {
+    height: 40px;
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 3px;
+    gap: 4px;
+    padding: 6px;
     cursor: grab;
-    border: 1px solid rgba(255, 255, 255, .13);
-    border-radius: 10px;
-    background: var(--toolbar);
+    border-radius: 999px;
+    background: var(--panel);
+    box-shadow: var(--chrome-shadow);
 }
 
-.overlay-chrome button,
-.overlay-settings-panel button:not(.segmented button) {
-    appearance: none;
-    border: 0;
-    color: rgba(255, 255, 255, .7);
+.overlay-chrome .gap {
+    width: 6px;
 }
 
+/* Nothing on the toolbar is filled but start and resume: colour is kept for when the
+   app waits on the user. A toggle shows its state in its icon alone. */
 .overlay-chrome button {
-    width: 26px;
-    height: 26px;
+    position: relative;
+    width: 28px;
+    height: 28px;
     display: grid;
     place-items: center;
     padding: 0;
-    border-radius: 7px;
+    border: 0;
+    border-radius: 999px;
     background: transparent;
-    transition: color 100ms ease, background 100ms ease;
+    color: var(--secondary-text);
+    transition: color 100ms ease, background 100ms ease, transform 180ms var(--spring);
 }
 
-.overlay-chrome button:hover,
-.overlay-chrome button.hover,
-.overlay-chrome button.active {
-    background: rgba(255, 255, 255, .1);
+/* `.hover` and never :hover in these windows: see trackHover in hover.ts. */
+.overlay-chrome button.hover:not(:disabled) {
+    background: rgba(255, 255, 255, .08);
+}
+
+.overlay-chrome button:active:not(:disabled) {
+    transform: scale(.94);
+    transition-duration: 100ms, 100ms, 80ms;
+}
+
+.overlay-chrome button[aria-expanded='true'],
+.overlay-chrome button[aria-pressed='true'],
+.overlay-chrome .main {
+    color: var(--text);
+}
+
+.overlay-chrome .main:disabled {
+    color: var(--secondary-text);
+    opacity: 1;
+}
+
+.overlay-chrome .stop {
+    color: var(--stop-ink);
+}
+
+.overlay-chrome .start,
+.translation-switch.paused .main {
     color: #fff;
 }
 
-.overlay-chrome button.active {
-    color: var(--route-ink);
+.overlay-chrome .start {
+    width: 60px;
 }
 
-.overlay-chrome button:active {
-    background: rgba(255, 255, 255, .18);
+/* Pressed home when it is switched on; switched off, the icon just changes back. */
+.overlay-chrome .pin[aria-pressed='true'] .icon {
+    animation: pin-in 200ms var(--ease);
 }
 
-.overlay-chrome button:disabled,
-.overlay-settings-panel button:disabled {
-    opacity: .42;
+@keyframes pin-in {
+    40% { transform: translateY(2px); }
 }
 
-.overlay-chrome .translation-control {
-    width: auto;
+/* The start button is a pill whose two ends are exactly where stop and the main button
+   stand, so starting parts it in the middle and stopping joins it again. The fill is two
+   discs and a bridge between them; two discs of the toolbar's own colour bite the bridge
+   from above and below into a waist that narrows until it snaps. */
+.translation-switch {
+    /* The waist below was worked out for 32px buttons; this brings its travel down to 28. */
+    --k: .875;
+    position: relative;
+    width: 60px;
+    height: 28px;
+    flex: none;
     display: flex;
-    gap: 5px;
-    padding: 0 9px;
-    background: var(--route-surface);
-    color: #e0e6ff;
-    font-size: 11px;
-    font-weight: 650;
+    gap: 4px;
 }
 
-.overlay-chrome .translation-control.running {
-    --route: var(--green);
-    background: var(--route-surface);
-    color: var(--route-ink);
+.translation-switch .fill {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
 }
 
-.overlay-chrome .translation-control:hover,
-.overlay-chrome .translation-control.hover {
-    background: color-mix(in srgb, var(--route-surface), white 8%);
+.translation-switch .blob {
+    position: absolute;
+    top: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--start-fill);
+    opacity: 0;
+    transition: opacity 160ms ease;
 }
 
-.translation-control time {
-    color: rgba(255, 255, 255, .48);
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
+.translation-switch .blob.right {
+    left: 32px;
 }
 
-.stop-translation,
-.close-overlay {
-    color: rgba(255, 145, 145, .75) !important;
+.translation-switch.idle .blob,
+.translation-switch.paused .blob.right {
+    opacity: 1;
 }
 
-.overlay-settings-host {
+.translation-switch .neck {
+    position: absolute;
+    top: 0;
+    left: 14px;
+    width: 32px;
+    height: 28px;
+    overflow: hidden;
+    opacity: 0;
+}
+
+.translation-switch.idle .neck {
+    opacity: 1;
+}
+
+.translation-switch .bridge {
+    position: absolute;
+    inset: 0;
+    background: var(--start-fill);
+}
+
+/* Parked just clear of the bridge, which is then a whole pill. */
+.translation-switch .bite {
+    position: absolute;
+    top: -3.5px;
+    left: -1.5px;
+    width: 35px;
+    height: 35px;
+    border-radius: 50%;
+    background: var(--panel);
+    transform: translateY(calc(-55.6px * var(--k))) scale(1.975);
+}
+
+.translation-switch .bite.bottom {
+    transform: translateY(calc(55.6px * var(--k))) scale(1.975);
+}
+
+.translation-switch.moved:not(.idle) {
+    animation: split-pill 600ms ease-in-out;
+}
+
+.translation-switch.moved:not(.idle) .neck {
+    animation: split-neck 600ms linear;
+}
+
+.translation-switch.moved:not(.idle) .bridge {
+    animation: split-bridge 600ms linear;
+}
+
+.translation-switch.moved:not(.idle) .bite.top {
+    animation: split-bite-top 600ms linear;
+}
+
+.translation-switch.moved:not(.idle) .bite.bottom {
+    animation: split-bite-bottom 600ms linear;
+}
+
+.translation-switch.moved:not(.idle) .blob {
+    --away: -1;
+    animation: split-blob 600ms ease-in-out;
+}
+
+.translation-switch.moved:not(.idle) .blob.right {
+    --away: 1;
+}
+
+.translation-switch.moved:not(.idle) button > .glyph {
+    animation: split-icon 600ms ease-in-out;
+}
+
+.translation-switch.moved.idle {
+    animation: merge-pill 560ms ease-in-out;
+}
+
+.translation-switch.moved.idle .neck {
+    animation: merge-neck 560ms linear;
+}
+
+.translation-switch.moved.idle .bridge {
+    animation: merge-bridge 560ms linear;
+}
+
+.translation-switch.moved.idle .bite.top {
+    animation: merge-bite-top 560ms linear;
+}
+
+.translation-switch.moved.idle .bite.bottom {
+    animation: merge-bite-bottom 560ms linear;
+}
+
+.translation-switch.moved.idle .blob {
+    --away: -1;
+    animation: merge-blob 560ms ease-in-out;
+}
+
+.translation-switch.moved.idle .blob.right {
+    --away: 1;
+}
+
+.translation-switch.moved.idle .start > .glyph {
+    animation: merge-icon 560ms ease-in-out;
+}
+
+/* The pill stretches before it pinches; the halves spring apart, flatten and settle while
+   the blue drains out of them and the two icons come up. */
+@keyframes split-pill {
+    16.7% { transform: scale(1.07, .94); }
+    43.3% { transform: scale(1.02, .99); }
+    50% { transform: none; }
+}
+
+@keyframes split-neck {
+    0%, 43.3% { opacity: 1; }
+    43.4%, 100% { opacity: 0; }
+}
+
+@keyframes split-blob {
+    0%, 43.3% { opacity: 1; transform: none; }
+    55% { opacity: 1; transform: translateX(calc(var(--away) * 3px)) scale(.86, 1.1); }
+    68.3% { opacity: 1; transform: translateX(calc(var(--away) * -.4px)) scale(1.04, .97); }
+    81.7% { opacity: .45; transform: translateX(calc(var(--away) * .2px)) scale(.99, 1.01); }
+    96.7%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes split-icon {
+    0%, 46.7% { opacity: 0; transform: scale(.5); }
+    66.7% { opacity: 1; transform: scale(1.15); }
+    80% { transform: none; }
+}
+
+/* Back again: two discs come up, lean together, the waist grows between them and the
+   whole pill wobbles twice. */
+@keyframes merge-pill {
+    0%, 46.4% { transform: none; }
+    62.5% { transform: scale(1.09, .92); }
+    76.8% { transform: scale(.97, 1.03); }
+    89.3% { transform: scale(1.02, .99); }
+}
+
+@keyframes merge-neck {
+    0%, 35.6% { opacity: 0; }
+    35.7%, 100% { opacity: 1; }
+}
+
+@keyframes merge-blob {
+    0% { opacity: 0; transform: scale(.7); }
+    21.4% { opacity: 1; transform: none; }
+    35.7% { transform: translateX(calc(var(--away) * -2px)) scale(1.02, .98); }
+    46.4% { transform: none; }
+}
+
+@keyframes merge-icon {
+    0%, 42.9% { opacity: 0; }
+    71.4% { opacity: 1; }
+}
+
+@keyframes split-bite-top {
+    0.0% { transform: translateY(calc(-55.60px * var(--k))) scale(1.975); }
+    10.0% { transform: translateY(calc(-55.60px * var(--k))) scale(1.975); }
+    18.3% { transform: translateY(calc(-52.50px * var(--k))) scale(1.975); }
+    25.0% { transform: translateY(calc(-24.00px * var(--k))) scale(0.700); }
+    30.8% { transform: translateY(calc(-13.50px * var(--k))) scale(0.325); }
+    35.8% { transform: translateY(calc(-7.50px * var(--k))) scale(0.175); }
+    39.2% { transform: translateY(calc(-4.57px * var(--k))) scale(0.129); }
+    41.7% { transform: translateY(calc(-2.70px * var(--k))) scale(0.110); }
+    43.3% { transform: translateY(calc(-2.12px * var(--k))) scale(0.106); }
+}
+
+@keyframes split-bite-bottom {
+    0.0% { transform: translateY(calc(55.60px * var(--k))) scale(1.975); }
+    10.0% { transform: translateY(calc(55.60px * var(--k))) scale(1.975); }
+    18.3% { transform: translateY(calc(52.50px * var(--k))) scale(1.975); }
+    25.0% { transform: translateY(calc(24.00px * var(--k))) scale(0.700); }
+    30.8% { transform: translateY(calc(13.50px * var(--k))) scale(0.325); }
+    35.8% { transform: translateY(calc(7.50px * var(--k))) scale(0.175); }
+    39.2% { transform: translateY(calc(4.57px * var(--k))) scale(0.129); }
+    41.7% { transform: translateY(calc(2.70px * var(--k))) scale(0.110); }
+    43.3% { transform: translateY(calc(2.12px * var(--k))) scale(0.106); }
+}
+
+@keyframes split-bridge {
+    0.0% { transform: scaleY(1.000); }
+    10.0% { transform: scaleY(1.000); }
+    18.3% { transform: scaleY(0.946); }
+    25.0% { transform: scaleY(0.800); }
+    30.8% { transform: scaleY(0.600); }
+    35.8% { transform: scaleY(0.385); }
+    39.2% { transform: scaleY(0.246); }
+    41.7% { transform: scaleY(0.148); }
+    43.3% { transform: scaleY(0.117); }
+}
+
+@keyframes merge-bite-top {
+    35.7% { transform: translateY(calc(-2.12px * var(--k))) scale(0.106); }
+    38.4% { transform: translateY(calc(-4.57px * var(--k))) scale(0.129); }
+    41.1% { transform: translateY(calc(-7.50px * var(--k))) scale(0.175); }
+    44.6% { transform: translateY(calc(-13.50px * var(--k))) scale(0.325); }
+    48.2% { transform: translateY(calc(-24.00px * var(--k))) scale(0.700); }
+    52.7% { transform: translateY(calc(-52.50px * var(--k))) scale(1.975); }
+    58.9% { transform: translateY(calc(-55.60px * var(--k))) scale(1.975); }
+}
+
+@keyframes merge-bite-bottom {
+    35.7% { transform: translateY(calc(2.12px * var(--k))) scale(0.106); }
+    38.4% { transform: translateY(calc(4.57px * var(--k))) scale(0.129); }
+    41.1% { transform: translateY(calc(7.50px * var(--k))) scale(0.175); }
+    44.6% { transform: translateY(calc(13.50px * var(--k))) scale(0.325); }
+    48.2% { transform: translateY(calc(24.00px * var(--k))) scale(0.700); }
+    52.7% { transform: translateY(calc(52.50px * var(--k))) scale(1.975); }
+    58.9% { transform: translateY(calc(55.60px * var(--k))) scale(1.975); }
+}
+
+@keyframes merge-bridge {
+    35.7% { transform: scaleY(0.117); }
+    38.4% { transform: scaleY(0.246); }
+    41.1% { transform: scaleY(0.385); }
+    44.6% { transform: scaleY(0.600); }
+    48.2% { transform: scaleY(0.800); }
+    52.7% { transform: scaleY(0.946); }
+    58.9% { transform: scaleY(1.000); }
+}
+
+/* Said in the buttons' place, over them: the toolbar keeps its size and shape. */
+.record-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.record-note span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: note-in 220ms var(--ease) 60ms backwards;
+}
+
+.record-note .icon {
+    flex: none;
+    color: var(--saved-ink);
+    /* The tick is drawn a little after the words' place is taken. */
+    animation-delay: 100ms;
+}
+
+.record-note.failed .icon {
+    color: var(--stop-ink);
+    animation: note-in 220ms var(--ease) backwards;
+}
+
+@keyframes note-in {
+    from { opacity: 0; transform: translateX(-3px); }
+}
+
+.overlay-panel-host {
     position: relative;
 }
 
-.overlay-settings-panel {
-    width: 520px;
-    max-height: 280px;
+/* Opens from the toolbar's side, and a size down from the main window like it. */
+.overlay-panel {
+    --fill: var(--control);
+    --control-height: 28px;
+    --row-height: 40px;
+    max-height: 420px;
     overflow: auto;
-    padding: 8px;
-    border: 1px solid rgba(255, 255, 255, .15);
-    border-radius: 14px;
-    background: rgba(27, 28, 34, .97);
+    padding: 12px;
+    border-radius: var(--radius-panel);
+    background: var(--panel);
+    box-shadow: var(--chrome-shadow);
     scrollbar-width: none; /* WebKit 18.2+ ignores the pseudo-element below */
+    transform-origin: 50% 100%;
+    animation: panel-in 160ms var(--ease);
 }
 
-.overlay-settings-panel::-webkit-scrollbar {
+/* Closing: overlay_chrome.rs keeps the window up for as long as this takes. */
+.overlay-chrome-shell.closing .overlay-panel {
+    pointer-events: none;
+    animation: panel-out 100ms ease-in forwards;
+}
+
+.overlay-panel.translation {
+    width: 584px;
+}
+
+.overlay-panel.display {
+    width: 350px;
+}
+
+.overlay-panel::-webkit-scrollbar {
     display: none;
+}
+
+@keyframes panel-in {
+    from {
+        opacity: 0;
+        transform: scale(.96);
+    }
+}
+
+@keyframes panel-out {
+    to {
+        opacity: 0;
+        transform: scale(.97);
+    }
+}
+
+/* The way to the main window's page on the same subject: a row, pressed anywhere. */
+.panel-link {
+    width: 100%;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    padding: 0 10px 0 14px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: transparent;
+    color: var(--secondary-text);
+    font-size: var(--font-body);
+    font-weight: 600;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.panel-link.hover {
+    background: var(--control);
+    color: var(--text);
 }
 
 /* --scroll-top and --scroll-size come from the scrollThumb action. */
 .scroll-thumb {
-    --inset: 9px;
+    --inset: 16px;
     position: absolute;
     top: calc(var(--inset) + var(--scroll-top, 0) * (100% - 2 * var(--inset)));
-    right: 4px;
+    right: 5px;
     width: 3px;
     height: calc(var(--scroll-size, 1) * (100% - 2 * var(--inset)));
-    border-radius: 2px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .28);
     opacity: 0;
     transition: opacity 240ms ease;
@@ -160,167 +519,128 @@ body {
     transition-duration: 80ms;
 }
 
-.source-settings-grid {
+.route-cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    gap: 8px;
 }
 
-.source-settings-card {
+/* A block in the row's tone; the route's colour is kept to its icon, name and switch. */
+.route-card {
+    --fill: var(--control-on-row);
     min-width: 0;
-    padding: 8px;
-    border: 1px solid rgba(255, 255, 255, .1);
-    border-radius: 11px;
-    background: var(--route-surface);
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--radius-row);
+    background: var(--row);
 }
 
-.source-settings-card.disabled {
-    --route: var(--tertiary-text);
-}
-
-.source-settings-card.disabled > :not(header) {
+.route-card.disabled > :not(header) {
     opacity: .45;
 }
 
 /* The card is dimmed as a whole, so its controls must not dim again on top. */
-.source-settings-card.disabled :disabled {
+.route-card.disabled :disabled {
     opacity: 1;
 }
 
-.source-settings-card.disabled > header > span {
-    color: var(--tertiary-text);
-}
-
-.source-settings-card > header {
+.route-card > header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 7px;
+    padding: 0 2px 0 4px;
 }
 
-.source-settings-card > header > span {
+.route-card > header > span {
     display: flex;
     align-items: center;
-    gap: 6px;
-    color: var(--route-ink);
-    font-size: 12px;
-    font-weight: 680;
+    gap: 7px;
+    color: var(--route);
+    font-size: var(--font-label);
+    font-weight: 700;
 }
 
-.compact-select {
+.route-card.disabled > header > span {
+    color: var(--secondary-text);
+}
+
+.field {
     min-width: 0;
     display: grid;
     gap: 4px;
 }
 
-.compact-select > span {
-    color: rgba(255, 255, 255, .46);
-    font-size: 9px;
-    font-weight: 620;
+.field > span {
+    padding-left: 4px;
+    color: var(--secondary-text);
+    font-size: var(--font-caption);
 }
 
-.compact-select.full-width {
-    margin-bottom: 6px;
+.field > select {
+    width: 100%;
 }
 
-.language-pair-mini {
+.language-pair {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
     align-items: end;
-    gap: 5px;
+    gap: 2px;
 }
 
-.compact-select.translator-select {
-    margin-top: 6px;
-}
-
-.swap-mini {
+.route-card .swap {
     width: 26px;
-    height: 28px;
+    height: var(--control-height);
     display: grid;
     place-items: center;
     padding: 0;
-    border-radius: 7px;
+    border: 0;
+    border-radius: 999px;
     background: transparent;
+    color: var(--secondary-text);
 }
 
-.swap-mini:hover {
-    background: rgba(255, 255, 255, .08);
-    color: #fff;
+.route-card .swap.hover:not(:disabled) {
+    color: var(--text);
 }
 
-.overlay-display-settings {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: end;
-    gap: 10px;
-    margin-top: 8px;
-    padding: 8px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, .045);
+.route-card .swap .icon {
+    transform: rotate(calc(var(--turns, 0) * 180deg));
+    transition: transform 200ms var(--ease);
 }
 
-.content-toggle,
-.overlay-range-row {
-    display: grid;
-    gap: 6px;
+.overlay-panel.display .rows {
+    --fill: var(--control-on-row);
 }
 
-.content-toggle > span,
-.overlay-range-row > span {
-    color: rgba(255, 255, 255, .57);
-    font-size: 10px;
-    font-weight: 620;
+.overlay-panel.display input[type="range"] {
+    width: 130px;
 }
 
-.overlay-switch-row {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 7px;
-    border-top: 1px solid rgba(255, 255, 255, .07);
-}
-
-.overlay-switch-row > span:first-child {
-    color: rgba(255, 255, 255, .57);
-    font-size: 10px;
-    font-weight: 620;
-}
-
-.overlay-range-row output {
-    float: right;
-    color: rgba(255, 255, 255, .84);
+.overlay-panel.display output {
+    width: 40px;
+    padding-right: 6px;
+    color: var(--secondary-text);
+    font-size: var(--font-body);
     font-variant-numeric: tabular-nums;
+    text-align: right;
 }
 
-.overlay-settings-panel footer {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(255, 255, 255, .08);
+.overlay-panel.display .switch {
+    margin-right: 6px;
 }
 
-.more-settings {
-    width: 100%;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 7px;
-    border-radius: 7px;
-    background: transparent;
-    font-size: 11px;
-    text-align: left;
-}
+@media (prefers-reduced-motion: reduce) {
+    .overlay-chrome-shell,
+    .overlay-chrome button,
+    .translation-switch .blob,
+    .route-card .swap .icon {
+        transition: none;
+    }
 
-.more-settings:hover {
-    background: rgba(255, 255, 255, .07);
-    color: #fff;
-}
-
-.more-settings span {
-    margin-left: auto;
-    font-size: 17px;
+    .overlay-chrome *,
+    .overlay-panel {
+        animation: none !important;
+    }
 }
 }

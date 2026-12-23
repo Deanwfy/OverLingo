@@ -1,5 +1,11 @@
 <script lang="ts">
-    import type { ControllerSnapshot, OverlayAction, RouteConfig, RouteId } from '../app/types';
+    import {
+        routeIcon,
+        type ControllerSnapshot,
+        type OverlayAction,
+        type RouteConfig,
+        type RouteId,
+    } from '../app/types';
     import { t } from '../core/locale.svelte';
     import { LANGUAGES, languageName } from '../core/languages.js';
     import { accepts, supportsPair, translator, translators } from '../core/translators.js';
@@ -77,7 +83,7 @@
             .map(({ code, accepted }) => ({
                 code,
                 name: languageName(code, state.locale)
-                    + (accepted ? '' : ` · ${t('unsupportedByTranslator')}`),
+                    + (accepted ? '' : ` · ${t('unsupportedByModel')}`),
             }))
             .sort((left, right) => left.name.localeCompare(right.name, state.locale));
     }
@@ -100,7 +106,10 @@
         );
     }
 
-    function swapLanguages() {
+    function swapLanguages(event: MouseEvent) {
+        // Each swap turns the icon another half turn.
+        const button = event.currentTarget as HTMLElement;
+        button.style.setProperty('--turns', String(Number(button.style.getPropertyValue('--turns')) + 1));
         const route = state.routes[routeId].config;
         patchRoute({
             sourceLanguage: route.targetLanguage,
@@ -116,13 +125,13 @@
 </script>
 
 <section
-    class="source-settings-card"
+    class="route-card"
     class:disabled={!route.enabled}
     data-route={routeId}
 >
     <header>
         <span>
-            <Icon name={routeId === 'system' ? 'speaker' : 'mic'} size={14} />
+            <Icon name={routeIcon(routeId)} size={15} />
             {t(routeId === 'system' ? 'systemAudio' : 'microphone')}
         </span>
         <label class="switch">
@@ -139,10 +148,9 @@
     </header>
 
     {#if routeId === 'system'}
-        <label class="compact-select full-width">
+        <label class="field">
             <span>{t('audioFrom')}</span>
             <select
-                class="compact"
                 value={state.audio.system.scope === 'application' ? selectedApplication?.bundleId : 'all'}
                 disabled={!route.enabled || state.capture.loading || starting
                     || !state.capture.capabilities.applicationCapture}
@@ -160,10 +168,9 @@
     {/if}
 
     {#if routeId === 'microphone'}
-        <label class="compact-select full-width">
+        <label class="field">
             <span>{t('microphoneFrom')}</span>
             <select
-                class="compact"
                 value={selectedMicrophone ?? 'default'}
                 disabled={!route.enabled || state.capture.loading || starting}
                 onchange={(event) => send({ type: 'microphoneDevice', device: event.currentTarget.value })}
@@ -179,11 +186,10 @@
         </label>
     {/if}
 
-    <div class="language-pair-mini">
-        <label class="compact-select">
+    <div class="language-pair">
+        <label class="field">
             <span>{t('sourceLanguage')}</span>
             <select
-                class="compact"
                 value={route.sourceLanguage}
                 aria-invalid={languageBlocked('source') || undefined}
                 disabled={!route.enabled || starting}
@@ -195,16 +201,15 @@
             </select>
         </label>
         <button
-            class="swap-mini"
+            class="swap"
             disabled={!route.enabled || starting}
             title={t('swapLanguages')}
             aria-label={t('swapLanguages')}
             onclick={swapLanguages}
-        ><Icon name="swap" size={14} /></button>
-        <label class="compact-select">
+        ><Icon name="swap" size={15} /></button>
+        <label class="field">
             <span>{t('targetLanguage')}</span>
             <select
-                class="compact"
                 value={route.targetLanguage}
                 aria-invalid={languageBlocked('target') || undefined}
                 disabled={!route.enabled || starting}
@@ -217,10 +222,9 @@
         </label>
     </div>
 
-    <label class="compact-select translator-select">
-        <span>{t('translator')}</span>
+    <label class="field">
+        <span>{t('model')}</span>
         <select
-            class="compact"
             value={selectedModel}
             aria-invalid={blockedBy === 'chooseTranslator' || undefined}
             disabled={!route.enabled || starting || !ready.length}

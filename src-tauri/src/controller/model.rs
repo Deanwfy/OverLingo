@@ -106,7 +106,6 @@ pub struct ControllerSnapshot {
     pub(super) locale: String,
     pub(super) preferred_locale: String,
     pub(super) translation_state: TranslationState,
-    pub(super) elapsed_seconds: u64,
     pub(super) overlay_visible: bool,
     pub(super) config: OverlayConfig,
     pub(super) audio: AudioConfig,

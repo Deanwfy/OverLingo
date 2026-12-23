@@ -1,5 +1,5 @@
 use crate::geometry::Rect;
-use crate::persistence::{read_config, write_config};
+use crate::persistence::{config_path, read_config, write_config};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri::AppHandle;
@@ -186,6 +186,11 @@ impl Default for QwenConfig {
 impl AppConfig {
     pub fn load(app: &AppHandle) -> Self {
         read_config::<Self>(app, CONFIG_FILE).normalized()
+    }
+
+    /// Whether this copy has ever kept anything: before the first save there is no file.
+    pub fn never_saved(app: &AppHandle) -> bool {
+        config_path(app, CONFIG_FILE).is_ok_and(|path| !path.exists())
     }
 
     pub fn save(&self, app: &AppHandle) -> Result<(), String> {

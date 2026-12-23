@@ -8,4 +8,6 @@ The macOS subtitle panel uses [tauri-nspanel](https://github.com/ahkohd/tauri-ns
 
 System credential storage uses [keyring-rs](https://github.com/hwchen/keyring-rs), Copyright © 2016 keyring Developers, under the MIT License.
 
+The Qwen and OpenAI marks on the services page are drawn from [LobeHub Icons](https://github.com/lobehub/lobe-icons), Copyright © 2023 LobeHub, under the MIT License. The Soniox mark is the initial of the wordmark in Soniox's [brand resources](https://soniox.com/brand). The marks themselves remain trademarks of their owners.
+
 The third-party license texts are preserved in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

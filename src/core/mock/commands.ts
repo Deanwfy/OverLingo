@@ -5,7 +5,7 @@ import { keysChanged } from './controller';
 import { maskedKeys, setKey } from './keys';
 import {
     deleteSessions,
-    exportSession,
+    exportSessions,
     listSessions,
     readSession,
     renameSession,
@@ -24,14 +24,15 @@ const handlers: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands
         renameSession(id, title);
         return null;
     },
-    export_session: ({ id, mode, labels }) => {
-        exportSession(id, mode, labels);
+    export_sessions: ({ ids, format, mode, labels }) => {
+        exportSessions(ids, format, mode, labels);
         return true;
     },
     delete_sessions: ({ ids }) => {
         deleteSessions(ids);
         return null;
     },
+    test_connection: () => 'ok',
 };
 
 export async function invoke<K extends keyof Commands>(command: K, args: Commands[K]['args']) {

@@ -2,22 +2,28 @@
     import { onMount } from 'svelte';
     import type {
         ControllerSnapshot,
+        MainView,
         OverlayAction,
+        OverlayPanel,
         OverlaySettingsPatch,
         RouteConfig,
         RouteId,
     } from './app/types';
-    import OverlaySettingsPanel from './components/OverlaySettingsPanel.svelte';
+    import DisplayPanel from './components/DisplayPanel.svelte';
     import OverlayToolbar from './components/OverlayToolbar.svelte';
+    import TranslationPanel from './components/TranslationPanel.svelte';
     import { setLocale } from './core/locale.svelte';
     import {
         onOverlayOutsideClick,
-        onOverlayPointerAt,
+        onOverlayPanel,
         onOverlayPointerHover,
-        onOverlaySettingsOpen,
+        onOverlayRecordClosed,
+        overlayPanelDrawn,
+        overlayPanelPainted,
         sendControllerAction,
         setOverlayChromeSize,
-        setOverlaySettingsOpen,
+        setOverlayNoting,
+        setOverlayPanel,
         showSettingsWindow,
         subscribeController,
     } from './core/runtime.js';
@@ -30,9 +36,16 @@
 
     // Only ever replaced whole, so no need for a deep proxy.
     let chromeState = $state.raw<ControllerSnapshot | null>(null);
-    let settingsOpen = $state(false);
+    let openPanel = $state<OverlayPanel | null>(null);
+    // What the panel window draws. It outlives `openPanel`: a hidden window keeps its
+    // content, so the size it last reported stays true until another panel is asked for.
+    let drawn = $state<OverlayPanel>('translation');
+    // Counts the openings, so each one plays the entrance again.
+    let opening = $state(0);
     let pointerOverControls = $state(false);
     let shell = $state<HTMLElement | null>(null);
+    let recordSaved = $state<boolean | null>(null);
+    let noteTimer = 0;
 
     onMount(() => {
         const stoppers: Array<() => void> = [];
@@ -40,17 +53,22 @@
             chromeState = payload;
             setLocale(payload.locale);
         }).then((stop: () => void) => stoppers.push(stop));
-        void onOverlaySettingsOpen((open: boolean) => {
-            settingsOpen = open;
+        void onOverlayPanel((panel: OverlayPanel | null) => {
+            // Asked for again while open (a refused start points at it): it stays as it is.
+            const reopened = panel !== null && panel !== openPanel;
+            openPanel = panel;
+            if (!reopened) return;
+            drawn = panel!;
+            opening += 1;
         }).then((stop: () => void) => stoppers.push(stop));
         if (view === 'panel') {
-            void onOverlayOutsideClick(closeSettings).then((stop: () => void) => stoppers.push(stop));
+            void onOverlayOutsideClick(closePanel).then((stop: () => void) => stoppers.push(stop));
             window.addEventListener('keydown', dismissOnEscape);
         } else {
             void onOverlayPointerHover((hovering: boolean) => {
                 pointerOverControls = hovering;
             }).then((stop: () => void) => stoppers.push(stop));
-            void onOverlayPointerAt(markHovered).then((stop: () => void) => stoppers.push(stop));
+            void onOverlayRecordClosed(noteRecord).then((stop: () => void) => stoppers.push(stop));
         }
         return () => {
             for (const stop of stoppers) stop();
@@ -58,44 +76,52 @@
         };
     });
 
-    // The window is sized to the content, so every change in it is reported; the
-    // toolbar also says where its settings button is, for the panel to hang under it.
+    // Each opening is reported once drawn, which is what shows the window. Measured here
+    // and not left to the observer below: a hidden webview lays out on demand only. It
+    // paints nothing either, and frames only run again with the window on screen, so
+    // the second one after that says the panel is there to be seen.
+    $effect(() => {
+        if (view !== 'panel' || !shell || !openPanel) return;
+        void overlayPanelDrawn({ panel: openPanel, width: shell.offsetWidth, height: shell.offsetHeight })
+            .then(() => requestAnimationFrame(() => requestAnimationFrame(() => void overlayPanelPainted())));
+    });
+
+    // The window is sized to the content, so every change in it is reported.
     $effect(() => {
         if (!shell) return;
         const observer = new ResizeObserver(() => {
-            const button = shell!.querySelector<HTMLElement>('button[aria-expanded]');
-            void setOverlayChromeSize({
-                width: shell!.offsetWidth,
-                height: shell!.offsetHeight,
-                anchor: button ? button.offsetLeft + button.offsetWidth / 2 : undefined,
-            });
+            void setOverlayChromeSize({ width: shell!.offsetWidth, height: shell!.offsetHeight });
         });
         observer.observe(shell);
         return () => observer.disconnect();
     });
 
-    // :hover drawn by hand from the cursor position the backend reports.
-    let hovered: Element | null = null;
-
-    function markHovered(point: [number, number] | null) {
-        const next = point ? document.elementFromPoint(point[0], point[1])?.closest('button') ?? null : null;
-        if (next === hovered) return;
-        hovered?.classList.remove('hover');
-        next?.classList.add('hover');
-        hovered = next;
+    // A failure is given longer: it is the one that has to be read.
+    function noteRecord(saved: boolean) {
+        clearTimeout(noteTimer);
+        recordSaved = saved;
+        void setOverlayNoting(true);
+        noteTimer = window.setTimeout(dismissNote, saved ? 1600 : 3200);
     }
 
-    function toggleSettings() {
-        if (!settingsOpen) send({ type: 'requestCaptureOptions' });
-        void setOverlaySettingsOpen(!settingsOpen);
+    function dismissNote() {
+        clearTimeout(noteTimer);
+        recordSaved = null;
+        void setOverlayNoting(false);
     }
 
-    function closeSettings() {
-        if (settingsOpen) void setOverlaySettingsOpen(false);
+    function togglePanel(panel: OverlayPanel) {
+        const next = openPanel === panel ? null : panel;
+        if (next === 'translation') send({ type: 'requestCaptureOptions' });
+        void setOverlayPanel(next);
+    }
+
+    function closePanel() {
+        if (openPanel) void setOverlayPanel(null);
     }
 
     function dismissOnEscape(event: KeyboardEvent) {
-        if (event.key === 'Escape') closeSettings();
+        if (event.key === 'Escape') closePanel();
     }
 
     function send(action: OverlayAction) {
@@ -129,23 +155,38 @@
         send({ type: 'settings', patch });
     }
 
-    async function openMoreSettings() {
-        closeSettings();
-        await showSettingsWindow();
+    async function leaveFor(page: MainView) {
+        closePanel();
+        await showSettingsWindow(page);
     }
 </script>
 
 {#if chromeState}
     <main
         class="overlay-chrome-shell"
-        class:revealed={view === 'panel' || pointerOverControls || settingsOpen}
+        class:revealed={view === 'panel' || pointerOverControls || openPanel !== null || recordSaved !== null}
+        class:closing={view === 'panel' && openPanel === null}
         data-view={view}
         bind:this={shell}
     >
-        {#if view === 'panel'}
-            <OverlaySettingsPanel state={chromeState} {send} {update} onMoreSettings={openMoreSettings} />
+        {#if view === 'toolbar'}
+            <OverlayToolbar
+                state={chromeState}
+                {openPanel}
+                {recordSaved}
+                onTogglePanel={togglePanel}
+                onDismissNote={dismissNote}
+                {send}
+                {update}
+            />
         {:else}
-            <OverlayToolbar state={chromeState} {settingsOpen} onToggleSettings={toggleSettings} {send} {update} />
+            {#key opening}
+                {#if drawn === 'translation'}
+                    <TranslationPanel state={chromeState} {send} onManageServices={() => leaveFor('services')} />
+                {:else}
+                    <DisplayPanel state={chromeState} {update} onMoreSettings={() => leaveFor('general')} />
+                {/if}
+            {/key}
         {/if}
     </main>
 {/if}

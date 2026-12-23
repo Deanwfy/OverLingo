@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { AppState } from '../app/state.svelte';
     import Icon from './Icon.svelte';
+    import logo from '../favicon.svg';
 
     let { state }: { state: AppState } = $props();
 
@@ -25,64 +26,51 @@
         }
     });
 
+    // Of the update on offer while there is one; otherwise of what is running.
+    const notesVersion = $derived(state.updatePending && update.version ? update.version : update.currentVersion);
 </script>
 
-<footer class="about-footer">
-    <span class="about-text">
-        <span class="about-version">
-            OverLingo {update.currentVersion}
-            <button
-                class="glyph-button"
-                aria-label={state.text('checkForUpdatesNow')}
-                title={state.text('checkForUpdatesNow')}
-                disabled={state.updateBusy}
-                onclick={() => state.checkForUpdates()}
-            >
-                <span class="glyph" class:spinning={update.stage === 'checking'}><Icon name="retry" size={11} /></span>
+<section class="panel about">
+    <img src={logo} alt="" width="40" height="40" />
+    <div class="about-text">
+        <strong>OverLingo {update.currentVersion}</strong>
+        <p>
+            {#if detail}<span>{detail}</span>{/if}
+            {#if update.stage === 'available'}
+                <!-- An update the running copy cannot apply in place leaves the download
+                     page as the only route, so the link changes what it does rather than going. -->
+                {#if update.installable}
+                    <button class="doc-link" onclick={() => state.downloadUpdate()}>
+                        {state.text('updateNow')}
+                    </button>
+                {:else}
+                    <button class="doc-link" onclick={() => state.openUpdatePage('/releases/latest')}>
+                        {state.text('downloadUpdate')}<Icon name="external" size={12} />
+                    </button>
+                {/if}
+            {:else if update.stage === 'ready'}
+                <button class="doc-link" onclick={() => state.installUpdate()}>
+                    {state.text('installAndRestart')}
+                </button>
+            {/if}
+            <button class="doc-link" onclick={() => state.openUpdatePage(notesVersion ? `/releases/tag/v${notesVersion}` : '/releases')}>
+                {state.text('releaseNotes')}<Icon name="external" size={12} />
             </button>
-        </span>
-        {#if detail}
-            <small class="about-detail">
-                {detail}
-                {#if state.updatePending && update.version}
-                    <button class="doc-link" onclick={() => state.openUpdatePage(`/releases/tag/v${update.version}`)}>
-                        {state.text('releaseNotes')}
-                    </button>
-                {/if}
-                {#if update.stage === 'available'}
-                    <!-- An update the running copy cannot apply in place leaves the download
-                         page as the only route, so the link changes what it does rather than going. -->
-                    {#if update.installable}
-                        <button class="doc-link" onclick={() => state.downloadUpdate()}>
-                            {state.text('updateNow')}
-                        </button>
-                    {:else}
-                        <button class="doc-link" onclick={() => state.openUpdatePage('/releases/latest')}>
-                            {state.text('downloadUpdate')}<Icon name="external" size={10} />
-                        </button>
-                    {/if}
-                {:else if update.stage === 'ready'}
-                    <button class="doc-link" onclick={() => state.installUpdate()}>
-                        {state.text('installAndRestart')}
-                    </button>
-                {/if}
-            </small>
-        {/if}
+            <button class="doc-link" onclick={() => state.openUpdatePage()}>
+                {state.text('viewOnGitHub')}<Icon name="external" size={12} />
+            </button>
+        </p>
         {#if update.stage === 'failed'}
-            <small class="about-alert">{state.text('updateFailed')}</small>
+            <small>{state.text('updateFailed')}</small>
         {:else if update.stage === 'ready' && update.error}
-            <small class="about-alert">{state.text('updateInstallFailed')}</small>
+            <small>{state.text('updateInstallFailed')}</small>
         {/if}
         {#if update.stage === 'ready' && state.translationActive}
-            <small class="about-alert">{state.text('updateEndsTranslation')}</small>
+            <small>{state.text('updateEndsTranslation')}</small>
         {/if}
-    </span>
-    <button
-        class="glyph-button about-repository"
-        aria-label={state.text('viewOnGitHub')}
-        title={state.text('viewOnGitHub')}
-        onclick={() => state.openUpdatePage()}
-    >
-        <Icon name="github" size={24} />
+    </div>
+    <button class="button" disabled={state.updateBusy} onclick={() => state.checkForUpdates()}>
+        <span class="glyph" class:spinning={update.stage === 'checking'}><Icon name="retry" size={14} /></span>
+        {state.text('checkForUpdatesNow')}
     </button>
-</footer>
+</section>

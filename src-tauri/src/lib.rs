@@ -63,31 +63,45 @@ pub fn run() {
         .manage(credential_state)
         .manage(controller)
         .setup(move |app| {
+            let first_launch = AppConfig::never_saved(app.handle());
             let mut config = AppConfig::load(app.handle());
             shell::install(app, &config.locale)?;
             config.overlay.frame =
                 shell::overlay_frame::restore(app.handle(), config.overlay.frame);
+            if first_launch {
+                // Saved at once, so only this launch is the first.
+                let _ = config.save(app.handle());
+            }
             app.state::<controller::AppController>()
                 .start(app.handle().clone(), config, actions);
             updates::install(app.handle());
+            if first_launch {
+                // Nothing can be translated before a service has its key, and a new icon
+                // in the menu bar does not say so: the page that asks for one is opened.
+                let _ = shell::show_settings(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::credentials::get_credential_status,
             commands::credentials::set_provider_credential,
+            commands::credentials::test_connection,
             commands::session_store::list_sessions,
             commands::session_store::read_session,
             commands::session_store::rename_session,
-            commands::session_store::export_session,
             commands::session_store::delete_sessions,
+            commands::session_export::export_sessions,
             shell::windowing::show_settings_window,
             autostart::get_autostart_status,
             autostart::set_autostart_enabled,
             autostart::open_autostart_settings,
             shell::overlay_pointer::set_overlay_interactive_height,
-            shell::overlay_chrome::set_overlay_settings_open,
+            shell::overlay_pointer::set_overlay_noting,
+            shell::overlay_chrome::set_overlay_panel,
+            shell::overlay_chrome::overlay_panel_drawn,
+            shell::overlay_chrome::overlay_panel_painted,
             shell::overlay_chrome::set_overlay_chrome_size,
-            shell::overlay_chrome::drag_overlay,
+            shell::overlay_drag::drag_overlay,
             controller::controller_action,
             controller::subscribe_controller,
             updates::update_status,

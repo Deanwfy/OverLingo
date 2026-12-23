@@ -11,6 +11,7 @@ import {
     getUpdateStatus,
     installUpdate,
     invoke,
+    onMainPage,
     onUpdateFocus,
     onUpdateStatus,
     openAutostartSettings,
@@ -22,8 +23,10 @@ import {
     subscribeController,
 } from '../core/runtime.js';
 import type { AutostartStatus } from '../core/runtime.js';
+import { ROUTE_IDS } from './types';
 import type {
     AppConfig,
+    ConnectionVerdict,
     ControllerSnapshot,
     MaskedKeys,
     MainView,
@@ -53,13 +56,12 @@ export class AppState {
     loading = $state(true);
     autostartStatus = $state<AutostartStatus>('disabled');
     autostartLoading = $state(false);
-    view = $state<MainView>('translation');
+    view = $state<MainView>('services');
     translationState = $state<TranslationState>('stopped');
     routeStates = $state<Record<RouteId, RouteRuntimeState>>(emptyRouteStates());
     turns = $state<Record<RouteId, TranscriptTurn[]>>({ system: [], microphone: [] });
     drafts = $state<Record<RouteId, TranscriptDraft>>(emptyDrafts());
     overlayVisible = $state(false);
-    elapsedSeconds = $state(0);
     toastMessage = $state('');
     toastIsError = $state(false);
     /** Apart from the message, which stays readable while the toast fades out. */
@@ -75,6 +77,7 @@ export class AppState {
 
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
     private unsubscribeController: (() => void) | null = null;
+    private unsubscribePage: (() => void) | null = null;
     private unsubscribeUpdates: Array<() => void> = [];
     private lastNoticeId = 0;
     private lastRefusal = 0;
@@ -106,17 +109,19 @@ export class AppState {
 
     async init() {
         try {
-            const [credentials, autostart, unsubscribe] = await Promise.all([
+            const [credentials, autostart, unsubscribe, unsubscribePage] = await Promise.all([
                 invoke('get_credential_status'),
                 getAutostartStatus().catch((): AutostartStatus => 'disabled'),
                 subscribeController(
                     'main',
                     (snapshot: ControllerSnapshot) => this.applyControllerSnapshot(snapshot),
                 ),
+                onMainPage((page: MainView) => void this.setView(page)),
             ]);
             this.credentials = credentials;
             this.autostartStatus = autostart;
             this.unsubscribeController = unsubscribe;
+            this.unsubscribePage = unsubscribePage;
             void this.watchUpdates();
         } catch (error) {
             this.notify(this.readableError(error), true);
@@ -127,6 +132,7 @@ export class AppState {
 
     destroy() {
         this.unsubscribeController?.();
+        this.unsubscribePage?.();
         for (const unsubscribe of this.unsubscribeUpdates) unsubscribe();
         if (this.toastTimer) clearTimeout(this.toastTimer);
     }
@@ -297,6 +303,14 @@ export class AppState {
         }
     }
 
+    async testConnection(provider: string): Promise<ConnectionVerdict> {
+        try {
+            return await invoke('test_connection', { provider });
+        } catch {
+            return 'failed';
+        }
+    }
+
     /** Emptied only now, so the same message is announced again next time. */
     toastFaded() {
         if (!this.toastVisible) this.toastMessage = '';
@@ -315,7 +329,6 @@ export class AppState {
 
     private applyControllerSnapshot(snapshot: ControllerSnapshot) {
         this.translationState = snapshot.translationState;
-        this.elapsedSeconds = snapshot.elapsedSeconds;
         this.overlayVisible = snapshot.overlayVisible;
         this.config.overlay = structuredClone(snapshot.config);
         this.config.audio = structuredClone(snapshot.audio);
@@ -323,7 +336,7 @@ export class AppState {
         this.config.qwen = structuredClone(snapshot.qwen);
         // Per key, so a snapshot that changes nothing here wakes nothing that reads it.
         for (const [id, ready] of Object.entries(snapshot.readyEngines)) this.readyEngines[id] = ready;
-        for (const routeId of ['system', 'microphone'] as RouteId[]) {
+        for (const routeId of ROUTE_IDS) {
             const route = snapshot.routes[routeId];
             this.config.routes[routeId] = structuredClone(route.config);
             this.routeStates[routeId] = { state: route.state, error: route.error };
@@ -335,7 +348,7 @@ export class AppState {
         // The window was opened for this one; a refusal that is the panel's stays there.
         if (block?.place === 'translators' && block.attempt !== this.lastRefusal) {
             this.lastRefusal = block.attempt;
-            this.view = 'translation';
+            this.view = 'services';
             this.notify(this.text(block.code), true);
         }
         const notice = snapshot.notice;

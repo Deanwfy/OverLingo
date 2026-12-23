@@ -3,7 +3,7 @@ use crate::credentials::CredentialStore;
 use crate::providers::openai_realtime::{self, OpenAiRealtimeConfig};
 use crate::providers::qwen_realtime::{self, QwenRealtimeConfig};
 use crate::providers::soniox_realtime::{self, SonioxRealtimeConfig};
-use crate::providers::{Events, ProviderState};
+use crate::providers::{Events, Probe, ProviderState};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -29,6 +29,8 @@ struct Engine {
     open: fn(StartRequest, Events, &ProviderState) -> Result<u64, String>,
     /// Whether this provider can drive a model tagged with the given catalog protocol.
     speaks: fn(Option<&str>) -> bool,
+    /// How to test its key, dialling the given model.
+    probe: fn(&AppConfig, &str) -> Result<Probe, String>,
 }
 
 /// Regions the LiveTranslate realtime endpoint is documented in. Model Studio runs in more
@@ -70,6 +72,9 @@ const ENGINES: &[Engine] = &[
             )
         },
         speaks: |protocol| qwen_realtime::Protocol::parse(protocol).is_ok(),
+        probe: |config, model| {
+            qwen_realtime::probe(&config.qwen.region, &config.qwen.workspace_id, model)
+        },
     },
     Engine {
         id: "soniox",
@@ -88,6 +93,7 @@ const ENGINES: &[Engine] = &[
             )
         },
         speaks: |protocol| protocol.is_none(),
+        probe: |_, model| Ok(soniox_realtime::probe(model)),
     },
     Engine {
         id: "openai",
@@ -105,6 +111,7 @@ const ENGINES: &[Engine] = &[
             )
         },
         speaks: |protocol| protocol.is_none(),
+        probe: |_, model| Ok(openai_realtime::probe(model)),
     },
 ];
 
@@ -322,6 +329,13 @@ pub(crate) fn open_session(
         protocol,
     };
     (entry.open)(request, events, state)
+}
+
+/// How to test a provider's key. Dials its default model: a key is the provider's, not a
+/// model's.
+pub(crate) fn probe(id: &str, config: &AppConfig) -> Result<Probe, String> {
+    let entry = engine(id).ok_or_else(|| format!("Unsupported translator: {id}"))?;
+    (entry.probe)(config, default_model(id))
 }
 
 /// The model a route falls back to when its stored one has been retired.

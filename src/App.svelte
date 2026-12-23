@@ -4,8 +4,8 @@
     import ConfirmDialog from './components/ConfirmDialog.svelte';
     import GeneralView from './components/GeneralView.svelte';
     import HistoryView from './components/HistoryView.svelte';
+    import ServicesView from './components/ServicesView.svelte';
     import TopBar from './components/TopBar.svelte';
-    import TranslatorSettingsView from './components/TranslatorSettingsView.svelte';
 
     const state = new AppState();
 
@@ -27,8 +27,8 @@
     <div class="app-shell">
         <TopBar {state} />
         <main>
-            {#if state.view === 'translation'}
-                <TranslatorSettingsView {state} />
+            {#if state.view === 'services'}
+                <ServicesView {state} />
             {:else if state.view === 'history'}
                 <HistoryView {state} />
             {:else}

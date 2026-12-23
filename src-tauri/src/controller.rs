@@ -8,7 +8,6 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tokio::sync::mpsc;
 
-mod clock;
 mod journal;
 mod model;
 mod provider;
@@ -19,7 +18,6 @@ mod snapshot;
 mod state;
 mod transcript;
 
-use clock::SessionClock;
 use journal::Journal;
 use model::{
     ControllerNotice, ControllerSnapshot, OverlaySettingsPatch, Place, TranslationCommand,
@@ -166,7 +164,6 @@ pub(crate) enum Action {
     },
     CaptureOptionsLoaded(Result<(Vec<CapturableApplication>, Vec<String>), String>),
     CredentialsChanged,
-    Tick(u64),
     SaveConfig(u64),
     OverlayFrame(Rect),
 }
@@ -187,11 +184,9 @@ struct ControllerActor {
     capture_applications: Vec<CapturableApplication>,
     capture_microphones: Vec<String>,
     capture_loading: bool,
-    session_clock: SessionClock,
     journal: Option<Journal>,
     /// Hands out the tokens that let stale provider, capture and retry callbacks be ignored.
     sequence: u64,
-    session_generation: u64,
     save_generation: u64,
     /// Which engines can dial, as `settle_routes` last found them.
     ready_engines: HashMap<String, bool>,
@@ -222,10 +217,8 @@ impl ControllerActor {
             capture_applications: Vec::new(),
             capture_microphones: Vec::new(),
             capture_loading: false,
-            session_clock: SessionClock::default(),
             journal: None,
             sequence: 0,
-            session_generation: 0,
             save_generation: 0,
             ready_engines: HashMap::new(),
             refused_start: None,
@@ -279,7 +272,6 @@ impl ControllerActor {
                     self.publish();
                 }
                 Action::CredentialsChanged => self.credentials_changed(),
-                Action::Tick(generation) => self.tick(generation),
                 Action::SaveConfig(generation) => {
                     if generation == self.save_generation {
                         self.save_config();
@@ -360,14 +352,12 @@ impl ControllerActor {
             return;
         }
 
-        // Whatever ran before ends here, failed or not, and its record is closed out on the
-        // old clock before the new session resets it.
+        // Whatever ran before ends here, failed or not, and its record is closed out.
         self.stop_routes();
-        let save_error = self.close_journal();
+        let save_error = self.close_journal().err();
         self.turns.clear();
         self.notice = None;
         self.translation_state = TranslationState::Starting;
-        self.session_clock.start();
         self.journal = Some(Journal::new(&self.config));
         self.open_enabled_routes();
         self.set_overlay_visible(true, true);
@@ -377,18 +367,18 @@ impl ControllerActor {
         self.publish();
     }
 
-    /// The only way a journal leaves the actor: whoever drops it stamps the duration first,
-    /// so a record's total can never disagree with the timestamps inside it. Returns the
-    /// error that kept it from being written, if any.
-    fn close_journal(&mut self) -> Option<String> {
+    /// The only way a journal leaves the actor. Returns whether there was anything to
+    /// write, or the error that kept it from being written.
+    fn close_journal(&mut self) -> Result<bool, String> {
         // Whatever a stopping session has said so far belongs in this record, not the next.
         for session in std::mem::take(&mut self.draining) {
             self.settle(session);
         }
-        let elapsed = self.session_clock.elapsed();
-        let mut journal = self.journal.take()?;
-        journal.finish(elapsed);
-        journal.persist(&self.app).err()
+        let Some(mut journal) = self.journal.take() else {
+            return Ok(false);
+        };
+        journal.finish();
+        journal.persist(&self.app)
     }
 
     fn stop_translation(&mut self) {
@@ -396,24 +386,44 @@ impl ControllerActor {
             return;
         }
         self.stop_routes();
-        // Frozen rather than reset, so the turns still to come are stamped inside the
-        // session and its total covers them.
-        self.session_clock.pause();
         self.translation_state = TranslationState::Stopped;
-        self.session_generation = self.session_generation.wrapping_add(1);
         self.turns.clear();
+        if let Some(journal) = self.journal.as_mut() {
+            journal.finish();
+        }
         if self.draining.is_empty() {
             self.close_record();
+        } else if let Some(journal) = self.journal.as_mut() {
+            // The sessions are still heard out, but quietly: every turn so far is on disk
+            // (written once more here to be sure), so the record is said to be saved at
+            // the press, and the end of the last sentence joins it when it arrives.
+            if journal.persist(&self.app) == Ok(true) {
+                journal.announced = true;
+                crate::shell::overlay_chrome::announce_record(&self.app, true);
+            }
         }
         self.publish();
     }
 
     /// Ends a stopped session's record once nothing more can be added to it.
     pub(super) fn close_record(&mut self) {
-        let save_error = self.close_journal();
-        self.session_clock.reset();
-        if let Some(error) = save_error {
-            self.set_notice(error);
+        let announced = self
+            .journal
+            .as_ref()
+            .is_some_and(|journal| journal.announced);
+        let closed = self.close_journal();
+        // A record already said to be saved takes its last words in silence, written or not.
+        if announced {
+            return;
+        }
+        match closed {
+            // An empty session leaves no record to speak of.
+            Ok(false) => {}
+            Ok(true) => crate::shell::overlay_chrome::announce_record(&self.app, true),
+            Err(error) => {
+                crate::shell::overlay_chrome::announce_record(&self.app, false);
+                self.set_notice(error);
+            }
         }
     }
 
@@ -421,8 +431,6 @@ impl ControllerActor {
         if self.translation_state != TranslationState::Running {
             return;
         }
-        self.session_clock.pause();
-        self.session_generation = self.session_generation.wrapping_add(1);
         self.stop_routes();
         self.translation_state = TranslationState::Paused;
         self.publish();
@@ -432,18 +440,15 @@ impl ControllerActor {
         if self.translation_state != TranslationState::Paused {
             return;
         }
-        self.session_clock.resume();
         self.translation_state = TranslationState::Starting;
         self.open_enabled_routes();
         self.publish();
     }
 
     fn open_enabled_routes(&mut self) {
-        self.session_generation = self.session_generation.wrapping_add(1);
         for route_id in self.enabled_route_ids() {
             self.open_route(route_id);
         }
-        self.schedule_tick();
     }
 
     /// Slider drags patch the config many times a second; the file is written once they settle.
@@ -455,24 +460,6 @@ impl ControllerActor {
             tokio::time::sleep(Duration::from_millis(300)).await;
             let _ = sender.send(Action::SaveConfig(generation));
         });
-    }
-
-    /// Drives the elapsed-time readout while a session is open.
-    fn schedule_tick(&self) {
-        let sender = self.sender.clone();
-        let generation = self.session_generation;
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let _ = sender.send(Action::Tick(generation));
-        });
-    }
-
-    fn tick(&mut self, generation: u64) {
-        if generation != self.session_generation || !self.translation_state.is_timed() {
-            return;
-        }
-        self.publish();
-        self.schedule_tick();
     }
 
     fn next_sequence(&mut self) -> u64 {

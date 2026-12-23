@@ -1,21 +1,23 @@
 use crate::geometry::Rect;
-use std::sync::atomic::{AtomicBool, Ordering};
+use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// The toolbar and the settings panel are separate windows attached to the overlay, so
-/// they stay above it and follow it. Keeping them out of the subtitle window lets the
-/// box shrink without squeezing them; keeping them apart lets the panel appear without
+/// The toolbar and the panels are separate windows attached to the overlay, so they
+/// stay above it and follow it. Keeping them out of the subtitle window lets the box
+/// shrink without squeezing them; keeping them apart lets a panel appear without
 /// resizing the toolbar's window, which the webview cannot repaint in step with.
 pub const TOOLBAR_LABEL: &str = "overlay-chrome";
 pub const PANEL_LABEL: &str = "overlay-panel";
 pub const LABELS: [&str; 2] = [TOOLBAR_LABEL, PANEL_LABEL];
 pub const OVERLAY_LABEL: &str = "overlay";
-const SETTINGS_OPEN_EVENT: &str = "overlay://settings-open";
+const PANEL_EVENT: &str = "overlay://panel";
+/// A stopped session's record was written (`true`) or could not be (`false`).
+const RECORD_EVENT: &str = "overlay://record-closed";
 /// A press anywhere but on the controls: the panel closes on it like a popover.
 pub const OUTSIDE_CLICK_EVENT: &str = "overlay://outside-click";
 /// Mirrors the overlay window's minimum size in tauri.conf.json, in CSS pixels; resizing
-/// is done here, not by the window system, so the bounds have to be enforced here too.
+/// is done by overlay_drag.rs, not by the window system, so it enforces the bounds too.
 pub(super) const MIN_WIDTH: f64 = 520.0;
 pub(super) const MIN_HEIGHT: f64 = 140.0;
 
@@ -35,44 +37,24 @@ impl ChromeFrames {
     }
 }
 
-/// Which of the box's edges a handle moves; the opposite ones stay put.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Edge {
-    north: bool,
-    south: bool,
-    east: bool,
-    west: bool,
-}
-
-impl Edge {
-    /// `n`, `sw`, ... as the handles in overlay.css are named.
-    fn named(name: &str) -> Edge {
-        Edge {
-            north: name.contains('n'),
-            south: name.contains('s'),
-            east: name.contains('e'),
-            west: name.contains('w'),
-        }
-    }
+/// The two panels the toolbar opens. They share one window, which draws whichever was
+/// asked for last.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Panel {
+    Translation,
+    Settings,
 }
 
 /// Content sizes reported by the toolbar and panel webviews, in `LABELS` order, in
 /// CSS pixels.
 static SIZES: Mutex<[(f64, f64); 2]> = Mutex::new([(0.0, 0.0); 2]);
-/// The centre of the toolbar's settings button, in CSS pixels from the toolbar's left.
-static SETTINGS_ANCHOR: Mutex<f64> = Mutex::new(0.0);
-static PANEL_OPEN: AtomicBool = AtomicBool::new(false);
-/// A drag from one of the overlay's handles: the pointer watcher moves the box on every
-/// cursor event, so the webview's own idea of screen coordinates never enters into it.
-#[derive(Clone, Copy)]
-struct Drag {
-    /// `None` moves the box, an edge resizes it.
-    edge: Option<Edge>,
-    origin: Rect,
-    cursor: (f64, f64),
-}
-
-static DRAG: Mutex<Option<Drag>> = Mutex::new(None);
+/// The panel asked for. Its window shows a moment later, once the webview has drawn it.
+static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
+/// How long a panel that was shown may wait, unseen, for `overlay_panel_painted`.
+const PAINT_LIMIT: std::time::Duration = std::time::Duration::from_millis(250);
+/// The panel's exit in chrome.css (`panel-out`).
+const CLOSE_TIME: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The window's outer bounds in screen coordinates.
 pub fn bounds(window: &WebviewWindow) -> Option<Rect> {
@@ -146,128 +128,119 @@ pub fn create(app: &AppHandle, overlay: &WebviewWindow) -> tauri::Result<[Webvie
 }
 
 pub fn panel_open() -> bool {
-    PANEL_OPEN.load(Ordering::Relaxed)
+    asked_panel().is_some()
 }
 
+fn asked_panel() -> Option<Panel> {
+    PANEL.lock().ok().and_then(|panel| *panel)
+}
+
+pub fn announce_record(app: &AppHandle, saved: bool) {
+    let _ = app.emit_to(TOOLBAR_LABEL, RECORD_EVENT, saved);
+}
+
+/// `None` closes whichever panel is open.
 #[tauri::command]
-pub fn set_overlay_settings_open(app: AppHandle, open: bool) {
-    set_panel_open(&app, open);
+pub fn set_overlay_panel(app: AppHandle, panel: Option<Panel>) {
+    set_panel(&app, panel);
     super::overlay_pointer::update(&app);
 }
 
 #[tauri::command]
-pub fn set_overlay_chrome_size(
-    window: WebviewWindow,
-    width: f64,
-    height: f64,
-    anchor: Option<f64>,
-) {
+pub fn set_overlay_chrome_size(window: WebviewWindow, width: f64, height: f64) {
     let Some(index) = LABELS.iter().position(|label| *label == window.label()) else {
         return;
     };
     if let Ok(mut sizes) = SIZES.lock() {
         sizes[index] = (width, height);
     }
-    if let (Some(anchor), Ok(mut settings_anchor)) = (anchor, SETTINGS_ANCHOR.lock()) {
-        *settings_anchor = anchor;
-    }
-    place(window.app_handle());
+    // An open panel whose content grew or shrank is framed again around it.
+    let resized_panel = window.label() == PANEL_LABEL && panel_open();
+    place_all(
+        window.app_handle(),
+        resized_panel || cfg!(not(target_os = "macos")),
+    );
 }
 
-/// Both windows learn about it through the same event, so the toolbar's button and the
-/// panel agree whoever asked.
-pub fn set_panel_open(app: &AppHandle, open: bool) {
-    PANEL_OPEN.store(open, Ordering::Relaxed);
-    if let Some(panel) = app.get_webview_window(PANEL_LABEL) {
-        if open {
-            place_all(app, true);
-            order_front(&panel);
-            attach(app, &panel);
-        } else {
-            let _ = panel.hide();
-            // The pointer watcher must stop counting the panel's area as hovered.
-            place(app);
-        }
-    }
-    for label in LABELS {
-        let _ = app.emit_to(label, SETTINGS_OPEN_EVENT, open);
-    }
-}
-
-/// Moves from the box's rim or the toolbar's gaps, resizes from the corners: the webview
-/// only says when a press starts and ends, and the cursor is followed from the backend.
-/// WebKit reports screen coordinates relative to the window's own screen, so offsets
-/// from it would jump the moment the box crossed to another display.
+/// The panel webview has drawn `panel`, at this size. Only now is the window shown: it
+/// still holds the last panel's content and frame when a new one is asked for. Shown,
+/// but not yet seen: a hidden webview paints nothing, so its window comes back with the
+/// picture it was put away with, and stays transparent until `overlay_panel_painted`.
 #[tauri::command]
-pub fn drag_overlay(app: AppHandle, edge: Option<String>, begin: bool) {
-    let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) else {
+pub fn overlay_panel_drawn(app: AppHandle, panel: Panel, width: f64, height: f64) {
+    if let Ok(mut sizes) = SIZES.lock() {
+        sizes[1] = (width, height);
+    }
+    if asked_panel() != Some(panel) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(PANEL_LABEL) {
+        place_all(&app, true);
+        set_alpha(&window, 0.0);
+        show_over_box(&app, &window);
+        attach(&app, &window);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(PAINT_LIMIT).await;
+            unveil_panel(&app);
+        });
+    }
+    super::overlay_pointer::update(&app);
+}
+
+/// The panel webview has painted what it reported drawn, its window being on screen.
+#[tauri::command]
+pub fn overlay_panel_painted(app: AppHandle) {
+    unveil_panel(&app);
+}
+
+fn unveil_panel(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PANEL_LABEL) {
+        set_alpha(&window, 1.0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn set_alpha(window: &WebviewWindow, alpha: f64) {
+    use objc2_app_kit::NSWindow;
+
+    let Ok(raw_window) = window.ns_window() else {
         return;
     };
-    // Window queries from a command wait on the main thread, which may itself be in a
-    // cursor callback waiting for `DRAG`, so the lock is only taken once they are done.
-    let next = if begin {
-        let (Some(origin), Ok(cursor)) = (bounds(&overlay), app.cursor_position()) else {
-            return;
-        };
-        Some(Drag {
-            edge: edge.as_deref().map(Edge::named),
-            origin,
-            cursor: to_screen(&overlay, cursor.x, cursor.y),
-        })
-    } else {
-        None
-    };
-    if let Ok(mut drag) = DRAG.lock() {
-        *drag = next;
-    }
-    if !begin {
-        place(&app);
-        if let Some(frame) = bounds(&overlay) {
-            super::overlay_frame::report(&app, frame);
+    let raw_window = raw_window as usize;
+    let _ = window.run_on_main_thread(move || unsafe {
+        (*(raw_window as *mut NSWindow)).setAlphaValue(alpha);
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_alpha(_window: &WebviewWindow, _alpha: f64) {}
+
+/// Both windows learn about it through the same event, so the toolbar's buttons and the
+/// panel agree whoever asked. Another panel hides the window until `overlay_panel_drawn`.
+pub fn set_panel(app: &AppHandle, panel: Option<Panel>) {
+    let changed = PANEL
+        .lock()
+        .is_ok_and(|mut asked| std::mem::replace(&mut *asked, panel) != panel);
+    if let Some(window) = app.get_webview_window(PANEL_LABEL).filter(|_| changed) {
+        if panel.is_some() {
+            let _ = window.hide();
+        } else {
+            // Closing, it is left up for its exit, unless it was asked for again meanwhile.
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(CLOSE_TIME).await;
+                if !panel_open() {
+                    let _ = window.hide();
+                }
+            });
         }
+        // The pointer watcher must stop counting the panel's area as hovered.
+        place(app);
     }
-}
-
-pub fn dragging() -> bool {
-    DRAG.lock().is_ok_and(|drag| drag.is_some())
-}
-
-/// `x`, `y`: the cursor in screen coordinates.
-pub fn drag_to(app: &AppHandle, x: f64, y: f64) {
-    let Some(drag) = DRAG.lock().ok().and_then(|drag| *drag) else {
-        return;
-    };
-    let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) else {
-        return;
-    };
-    let (dx, dy) = (x - drag.cursor.0, y - drag.cursor.1);
-    match drag.edge {
-        None => set_origin(&overlay, drag.origin.x + dx, drag.origin.y + dy),
-        Some(edge) => {
-            let scale = screen_scale(&overlay);
-            let min = (MIN_WIDTH * scale, MIN_HEIGHT * scale);
-            set_frame(&overlay, resized(drag.origin, edge, dx, dy, min));
-        }
+    // The subtitle box hears it too: it previews its settings while their panel is open.
+    for label in LABELS.into_iter().chain([OVERLAY_LABEL]) {
+        let _ = app.emit_to(label, PANEL_EVENT, panel);
     }
-}
-
-fn resized(start: Rect, edge: Edge, dx: f64, dy: f64, min: (f64, f64)) -> Rect {
-    let mut frame = start;
-    if edge.east {
-        frame.width = (start.width + dx).max(min.0);
-    }
-    if edge.west {
-        frame.width = (start.width - dx).max(min.0);
-        frame.x = start.x + start.width - frame.width;
-    }
-    if edge.south {
-        frame.height = (start.height + dy).max(min.1);
-    }
-    if edge.north {
-        frame.height = (start.height - dy).max(min.1);
-        frame.y = start.y + start.height - frame.height;
-    }
-    frame
 }
 
 pub fn set_always_on_top(app: &AppHandle, on_top: bool) {
@@ -286,8 +259,13 @@ pub fn set_visible(app: &AppHandle, visible: bool) {
         place(app);
         return;
     }
-    set_panel_open(app, false);
-    conceal(app);
+    set_panel(app, None);
+    // The panel gets no exit when the box itself goes.
+    for label in LABELS {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.hide();
+        }
+    }
 }
 
 /// The overlay may have moved while the toolbar was hidden, so it is placed afresh; on
@@ -298,28 +276,39 @@ pub fn reveal(app: &AppHandle) {
         return;
     };
     place(app);
-    order_front(&toolbar);
+    show_over_box(app, &toolbar);
     attach(app, &toolbar);
 }
 
 /// Shown without being made key: `show` would hand focus back and forth between the
 /// control windows, and a panel that loses focus while opening reads as closed again.
+/// Ordered just above the subtitle box and not to the front: an unpinned box that sits
+/// under another window must stay there when the cursor passes over where it is.
 #[cfg(target_os = "macos")]
-fn order_front(window: &WebviewWindow) {
-    use objc2_app_kit::NSWindow;
+fn show_over_box(app: &AppHandle, window: &WebviewWindow) {
+    use objc2_app_kit::{NSWindow, NSWindowOrderingMode};
 
     let Ok(raw_window) = window.ns_window() else {
         return;
     };
-    let raw_window = raw_window as usize;
+    let overlay = app
+        .get_webview_window(OVERLAY_LABEL)
+        .and_then(|overlay| overlay.ns_window().ok());
+    let (raw_window, overlay) = (raw_window as usize, overlay.map(|window| window as usize));
     let _ = window.run_on_main_thread(move || unsafe {
         let native_window = &*(raw_window as *mut NSWindow);
-        native_window.orderFront(None);
+        match overlay {
+            Some(overlay) => native_window.orderWindow_relativeTo(
+                NSWindowOrderingMode::Above,
+                (*(overlay as *mut NSWindow)).windowNumber(),
+            ),
+            None => native_window.orderFront(None),
+        }
     });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn order_front(window: &WebviewWindow) {
+fn show_over_box(_app: &AppHandle, window: &WebviewWindow) {
     let _ = window.show();
 }
 
@@ -352,8 +341,8 @@ fn attach(app: &AppHandle, child: &WebviewWindow) {
 #[cfg(not(target_os = "macos"))]
 fn attach(_app: &AppHandle, _child: &WebviewWindow) {}
 
-/// Hangs the toolbar off the box's top-right corner. The panel is only positioned when
-/// it opens (above the toolbar when the screen allows, so it does not cover the
+/// Centres the toolbar over the box. The panel is only positioned when it opens or
+/// changes size (above the toolbar when the screen allows, so it does not cover the
 /// subtitles) and then stays where the user saw it appear, like a popover; on macOS it
 /// rides along with the overlay as a child window, elsewhere it has to be moved along.
 pub fn place(app: &AppHandle) {
@@ -368,10 +357,6 @@ fn place_all(app: &AppHandle, move_panel: bool) {
         return;
     };
     let sizes = SIZES.lock().map(|sizes| *sizes).unwrap_or_default();
-    let anchor = SETTINGS_ANCHOR
-        .lock()
-        .map(|anchor| *anchor)
-        .unwrap_or_default();
     let work_area = overlay
         .current_monitor()
         .ok()
@@ -387,8 +372,7 @@ fn place_all(app: &AppHandle, move_panel: bool) {
     let panel = app.get_webview_window(PANEL_LABEL);
     let [toolbar_size, panel_size] = sizes;
     let toolbar_frame = toolbar_frame(subtitle_box, scaled(&toolbar, toolbar_size));
-    let anchor = toolbar_frame.x + anchor * toolbar.as_ref().map_or(1.0, screen_scale);
-    let panel_frame = panel_frame(toolbar_frame, anchor, scaled(&panel, panel_size), work_area);
+    let panel_frame = panel_frame(toolbar_frame, scaled(&panel, panel_size), work_area);
     let mut frames = ChromeFrames::default();
     if let Some(toolbar) = toolbar {
         if toolbar_frame.width > 0.0 && toolbar_frame.height > 0.0 {
@@ -410,18 +394,31 @@ fn place_all(app: &AppHandle, move_panel: bool) {
 }
 
 pub(super) fn work_area(monitor: &tauri::Monitor) -> Rect {
+    let area = monitor.work_area();
+    screen_rect(monitor, area.position, area.size)
+}
+
+/// The whole screen, menu bar and Dock included.
+pub(super) fn screen_area(monitor: &tauri::Monitor) -> Rect {
+    screen_rect(monitor, *monitor.position(), *monitor.size())
+}
+
+fn screen_rect(
+    monitor: &tauri::Monitor,
+    position: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+) -> Rect {
     // Monitors report physical pixels; screen coordinates are points on macOS.
     let scale = if cfg!(target_os = "macos") {
         monitor.scale_factor()
     } else {
         1.0
     };
-    let area = monitor.work_area();
     Rect {
-        x: f64::from(area.position.x) / scale,
-        y: f64::from(area.position.y) / scale,
-        width: f64::from(area.size.width) / scale,
-        height: f64::from(area.size.height) / scale,
+        x: f64::from(position.x) / scale,
+        y: f64::from(position.y) / scale,
+        width: f64::from(size.width) / scale,
+        height: f64::from(size.height) / scale,
     }
 }
 
@@ -464,51 +461,48 @@ pub fn set_frame(window: &WebviewWindow, frame: Rect) {
 }
 
 #[cfg(target_os = "macos")]
-fn set_origin(window: &WebviewWindow, x: f64, y: f64) {
+pub(super) fn set_origin(window: &WebviewWindow, x: f64, y: f64) {
     let _ = window.set_position(tauri::LogicalPosition::new(x, y));
 }
 
 #[cfg(not(target_os = "macos"))]
-fn set_origin(window: &WebviewWindow, x: f64, y: f64) {
+pub(super) fn set_origin(window: &WebviewWindow, x: f64, y: f64) {
     let _ = window.set_position(tauri::PhysicalPosition::new(
         x.round() as i32,
         y.round() as i32,
     ));
 }
 
-/// Always hangs off the box's top-right corner, even off screen: the box itself can be
-/// dragged back by its rim, and moving the toolbar about would only make it hard to find.
+/// Always sits on the middle of the box's top edge, even off screen: the box itself can
+/// be dragged back by its rim, and moving the toolbar about would only make it hard to
+/// find. Its width never changes, so neither does where its buttons are.
 fn toolbar_frame(subtitle_box: Rect, (width, height): (f64, f64)) -> Rect {
     Rect {
-        x: subtitle_box.x + subtitle_box.width - width,
+        x: subtitle_box.x + (subtitle_box.width - width) / 2.0,
         y: subtitle_box.y - height,
         width,
         height,
     }
 }
 
-/// A popover on the settings button, hung with a third of its width to the right of
-/// the button (`anchor` is the button's centre in screen coordinates): the button sits
-/// at the end of the toolbar, so centring would push the panel well past the box on a
-/// laptop screen. Pushed back inside the screen at either side, above the toolbar only
-/// when the screen ends too soon.
-fn panel_frame(
-    toolbar: Rect,
-    anchor: f64,
-    (width, height): (f64, f64),
-    work_area: Option<Rect>,
-) -> Rect {
-    let bottom = work_area.map_or(f64::MAX, |area| area.y + area.height);
+/// Centred on the toolbar, which is centred on the box, and pushed back inside the
+/// screen at either side. Above the toolbar, so the subtitles stay in view while their
+/// size and backdrop are being set; below it, over the box, only when the screen ends
+/// too soon.
+fn panel_frame(toolbar: Rect, (width, height): (f64, f64), work_area: Option<Rect>) -> Rect {
+    let top = work_area.map_or(f64::MIN, |area| area.y);
     let left = work_area.map_or(f64::MIN, |area| area.x);
     let right = work_area.map_or(f64::MAX, |area| area.x + area.width);
-    let below = toolbar.y + toolbar.height;
-    let y = if below + height <= bottom {
-        below
+    let above = toolbar.y - height;
+    let y = if above >= top {
+        above
     } else {
-        toolbar.y - height
+        toolbar.y + toolbar.height
     };
     Rect {
-        x: (anchor - width * 2.0 / 3.0).min(right - width).max(left),
+        x: (toolbar.x + (toolbar.width - width) / 2.0)
+            .min(right - width)
+            .max(left),
         y,
         width,
         height,
@@ -531,32 +525,29 @@ mod tests {
         width: 1440.0,
         height: 875.0,
     };
-    const TOOLBAR: (f64, f64) = (240.0, 40.0);
-    const PANEL: (f64, f64) = (608.0, 328.0);
-    const MIN: (f64, f64) = (MIN_WIDTH, MIN_HEIGHT);
-    /// The settings button's centre, from the toolbar's left edge.
-    const ANCHOR: f64 = 200.0;
+    const TOOLBAR: (f64, f64) = (246.0, 56.0);
+    const PANEL: (f64, f64) = (612.0, 310.0);
 
     #[test]
-    fn hangs_the_toolbar_off_the_top_right_corner() {
+    fn centres_the_toolbar_over_the_box() {
         let toolbar = toolbar_frame(BOX, TOOLBAR);
-        assert_eq!((toolbar.x, toolbar.y), (660.0, 560.0));
+        assert_eq!((toolbar.x, toolbar.y), (377.0, 544.0));
         let high = toolbar_frame(Rect { y: 10.0, ..BOX }, TOOLBAR);
-        assert_eq!(high.y, -30.0);
+        assert_eq!(high.y, -46.0);
     }
 
     #[test]
-    fn hangs_the_panel_two_thirds_left_of_the_settings_button() {
-        let toolbar = toolbar_frame(Rect { y: 200.0, ..BOX }, TOOLBAR);
-        let panel = panel_frame(toolbar, toolbar.x + ANCHOR, PANEL, Some(SCREEN));
-        assert_eq!((panel.x, panel.y), (860.0 - 608.0 * 2.0 / 3.0, 200.0));
+    fn opens_the_panel_above_the_toolbar_and_centred_on_it() {
+        let toolbar = toolbar_frame(BOX, TOOLBAR);
+        let panel = panel_frame(toolbar, PANEL, Some(SCREEN));
+        assert_eq!((panel.x, panel.y), (500.0 - 306.0, 544.0 - 310.0));
     }
 
     #[test]
-    fn opens_the_panel_above_the_toolbar_near_the_bottom() {
-        let toolbar = toolbar_frame(Rect { y: 800.0, ..BOX }, TOOLBAR);
-        let panel = panel_frame(toolbar, toolbar.x + ANCHOR, PANEL, Some(SCREEN));
-        assert_eq!(panel.y, 760.0 - 328.0);
+    fn opens_the_panel_below_the_toolbar_near_the_top() {
+        let toolbar = toolbar_frame(Rect { y: 300.0, ..BOX }, TOOLBAR);
+        let panel = panel_frame(toolbar, PANEL, Some(SCREEN));
+        assert_eq!(panel.y, 300.0);
     }
 
     #[test]
@@ -564,36 +555,20 @@ mod tests {
         let toolbar = toolbar_frame(
             Rect {
                 x: 10.0,
-                width: 300.0,
+                width: 520.0,
                 ..BOX
             },
             TOOLBAR,
         );
-        let panel = panel_frame(toolbar, toolbar.x + ANCHOR, PANEL, Some(SCREEN));
+        let panel = panel_frame(toolbar, PANEL, Some(SCREEN));
         assert_eq!(panel.x, 0.0);
     }
 
     #[test]
     fn keeps_the_panel_on_screen_on_the_right() {
-        let toolbar = toolbar_frame(Rect { x: 600.0, ..BOX }, TOOLBAR);
-        let panel = panel_frame(toolbar, toolbar.x + ANCHOR, PANEL, Some(SCREEN));
+        let toolbar = toolbar_frame(Rect { x: 900.0, ..BOX }, TOOLBAR);
+        let panel = panel_frame(toolbar, PANEL, Some(SCREEN));
         assert_eq!(panel.x + panel.width, SCREEN.width);
-    }
-
-    #[test]
-    fn resizes_from_any_edge_and_keeps_the_opposite_one() {
-        let east = resized(BOX, Edge::named("e"), 50.0, 0.0, MIN);
-        assert_eq!((east.x, east.width), (100.0, 850.0));
-        let west = resized(BOX, Edge::named("w"), 50.0, 0.0, MIN);
-        assert_eq!((west.x, west.width), (150.0, 750.0));
-        let corner = resized(BOX, Edge::named("nw"), -20.0, -30.0, MIN);
-        assert_eq!((corner.x, corner.y), (80.0, 570.0));
-        assert_eq!((corner.width, corner.height), (820.0, 230.0));
-        let small = resized(BOX, Edge::named("se"), -900.0, -900.0, MIN);
-        assert_eq!((small.width, small.height), (MIN_WIDTH, MIN_HEIGHT));
-        let pinned = resized(BOX, Edge::named("nw"), 900.0, 900.0, MIN);
-        assert_eq!(pinned.x + pinned.width, 900.0);
-        assert_eq!(pinned.y + pinned.height, 800.0);
     }
 
     #[test]

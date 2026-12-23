@@ -1,6 +1,6 @@
 use super::{
-    close_reason, dial, drain, Connection, Event, Events, FragmentKind, ProviderState, SessionLog,
-    DRAIN_LIMIT,
+    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Probe, ProviderState,
+    SessionLog, Verdict, DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
 use futures_util::{SinkExt, StreamExt};
@@ -140,6 +140,30 @@ async fn run_session(
     }
 
     Ok(())
+}
+
+/// Soniox has no greeting, so the test opens a session the way a real one does and sends a
+/// ping behind it: messages are answered in order, so a pong means the config got through.
+pub fn probe(model: &str) -> Probe {
+    let config = build_config(&SonioxRealtimeConfig {
+        api_key: String::new(),
+        model: model.into(),
+        source_language: "en".into(),
+        target_language: "es".into(),
+    });
+    Probe {
+        url: SONIOX_REALTIME_URL.into(),
+        opening: vec![config, PING.into()],
+        judge,
+    }
+}
+
+fn judge(text: &str) -> Option<Verdict> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if let Some(code) = value.get("error_code").and_then(serde_json::Value::as_u64) {
+        return Some(Verdict::refused(code));
+    }
+    (value.get("type").and_then(serde_json::Value::as_str) == Some("pong")).then_some(Verdict::Ok)
 }
 
 /// Soniox spells two languages with their older codes.
@@ -419,6 +443,22 @@ mod tests {
             &events,
             &mut segments
         ));
+    }
+
+    #[test]
+    fn a_key_test_waits_for_the_pong_or_an_error() {
+        for (message, verdict) in [
+            (r#"{"type":"pong"}"#, Some(Verdict::Ok)),
+            (
+                r#"{"tokens":[],"error_code":401,"error_type":"unauthenticated"}"#,
+                Some(Verdict::KeyRejected),
+            ),
+            (r#"{"error_code":403}"#, Some(Verdict::KeyRejected)),
+            (r#"{"error_code":429}"#, Some(Verdict::Failed)),
+            (r#"{"tokens":[]}"#, None),
+        ] {
+            assert_eq!(judge(message), verdict, "{message}");
+        }
     }
 
     #[test]

@@ -1,9 +1,15 @@
 export type LocaleSetting = 'auto' | 'en' | 'es' | 'ja' | 'ko' | 'vi' | 'zh-Hans';
 export type ResolvedLocale = Exclude<LocaleSetting, 'auto'>;
 export type RouteId = 'system' | 'microphone';
+export const ROUTE_IDS: RouteId[] = ['system', 'microphone'];
+
+/** The mark a route goes by wherever its name would take too much room. */
+export const routeIcon = (routeId?: RouteId) => (routeId === 'microphone' ? 'mic' : 'speaker');
 export type TranslationState = 'stopped' | 'starting' | 'running' | 'paused' | 'failed';
 export type RouteState = 'stopped' | 'connecting' | 'live' | 'reconfiguring' | 'reconnecting' | 'failed';
-export type MainView = 'translation' | 'history' | 'general';
+export type MainView = 'services' | 'history' | 'general';
+/** The two panels the subtitle toolbar opens. */
+export type OverlayPanel = 'translation' | 'settings';
 export type OverlayLayout = 'split' | 'merged';
 
 export interface RouteConfig {
@@ -119,7 +125,6 @@ export interface ControllerSnapshot {
     locale: ResolvedLocale;
     preferredLocale: LocaleSetting;
     translationState: TranslationState;
-    elapsedSeconds: number;
     overlayVisible: boolean;
     config: AppConfig['overlay'];
     audio: AppConfig['audio'];
@@ -164,6 +169,7 @@ export type StartBlock = {
     }
 );
 
+export type SessionExportFormat = 'text' | 'srt';
 export type SessionExportMode = 'source' | 'target' | 'both';
 
 export interface SessionSummary {
@@ -196,13 +202,22 @@ export interface Commands {
     list_sessions: { args: void; result: SessionSummary[] };
     read_session: { args: { id: string }; result: SessionDetail };
     rename_session: { args: { id: string; title: string }; result: null };
-    export_session: {
-        args: { id: string; mode: SessionExportMode; labels: Record<RouteId, string> };
-        /** False when the user dismissed the save dialog. */
+    export_sessions: {
+        args: {
+            ids: string[];
+            format: SessionExportFormat;
+            mode: SessionExportMode;
+            labels: Record<RouteId, string>;
+        };
+        /** False when the user dismissed the dialog. */
         result: boolean;
     };
     delete_sessions: { args: { ids: string[] }; result: null };
+    test_connection: { args: { provider: string }; result: ConnectionVerdict };
 }
+
+/** What a service said to the key it was shown; `failed` is everything that is not about the key. */
+export type ConnectionVerdict = 'ok' | 'keyRejected' | 'failed';
 
 export type UpdateStage =
     | 'idle'

@@ -1,15 +1,17 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import type { ControllerSnapshot, OverlayAction, RouteId } from './app/types';
+    import { ROUTE_IDS, type ControllerSnapshot, type OverlayAction, type OverlayPanel } from './app/types';
     import OverlaySubtitles from './components/OverlaySubtitles.svelte';
+    import { reducedMotion } from './app/glide';
     import { setLocale, t } from './core/locale.svelte';
     import {
         dismissOverlayChrome,
         dragOverlay,
+        onOverlayCentred,
+        onOverlayPanel,
         onOverlayPointerHover,
         sendControllerAction,
         setOverlayInteractiveHeight,
-        showSettingsWindow,
         subscribeController,
     } from './core/runtime.js';
 
@@ -23,29 +25,44 @@
     const EDGES = ['n', 's', 'e', 'w'];
     const CORNERS = ['ne', 'nw', 'se', 'sw'];
     let dragging = false;
+    // The fade in overlay.css (`turns-out`).
+    const LEAVE_TIME = 200;
 
     let overlayState = $state<ControllerSnapshot | null>(null);
     let pointerOverControls = $state(false);
+    // An empty box stays empty, except while its looks are being set.
+    let previewing = $state(false);
+    // Held on the middle of the screen by the drag.
+    let centred = $state(false);
+    // Stopping empties the box at once; what it showed is kept this long, to fade.
+    let leaving = $state.raw<ControllerSnapshot | null>(null);
+    let leaveTimer = 0;
     let reportedHeight = 0;
-    const routeIds: RouteId[] = ['system', 'microphone'];
     let activeRouteCount = $derived(
-        routeIds.filter(routeId => overlayState?.routes[routeId]?.config.enabled !== false).length,
+        ROUTE_IDS.filter(routeId => overlayState?.routes[routeId]?.config.enabled !== false).length,
     );
     // A single route already occupies the whole overlay, so merging only means anything
     // with two of them.
     let merged = $derived(activeRouteCount > 1 && overlayState?.config.layout === 'merged');
     let failedRouteCount = $derived(
-        routeIds.filter(routeId => overlayState?.routes[routeId]?.state === 'failed').length,
+        ROUTE_IDS.filter(routeId => overlayState?.routes[routeId]?.state === 'failed').length,
     );
 
     onMount(() => {
         const stoppers: Array<() => void> = [];
         void subscribeController('overlay', (payload: ControllerSnapshot) => {
+            keepLeaving(payload);
             overlayState = payload;
             setLocale(payload.locale);
         }).then((stop: () => void) => stoppers.push(stop));
         void onOverlayPointerHover((hovering: boolean) => {
             pointerOverControls = hovering;
+        }).then((stop: () => void) => stoppers.push(stop));
+        void onOverlayPanel((panel: OverlayPanel | null) => {
+            previewing = panel === 'settings';
+        }).then((stop: () => void) => stoppers.push(stop));
+        void onOverlayCentred((held: boolean) => {
+            centred = held;
         }).then((stop: () => void) => stoppers.push(stop));
         window.addEventListener('resize', reportInteractiveHeight);
         return () => {
@@ -53,6 +70,17 @@
             window.removeEventListener('resize', reportInteractiveHeight);
         };
     });
+
+    function keepLeaving(next: ControllerSnapshot) {
+        const last = overlayState;
+        if (next.translationState !== 'stopped') {
+            leaving = null;
+        } else if (last && last.translationState !== 'stopped' && !reducedMotion()) {
+            leaving = last;
+            clearTimeout(leaveTimer);
+            leaveTimer = window.setTimeout(() => (leaving = null), LEAVE_TIME);
+        }
+    }
 
     $effect(() => {
         void failedRouteCount;
@@ -99,16 +127,12 @@
     <main
         class="overlay-shell"
         class:pointer-over-controls={pointerOverControls}
+        class:centred
         style:--active-route-count={merged ? 1 : Math.max(activeRouteCount, 1)}
         style:--overlay-opacity={overlayState.config.opacity}
         style:--font-scale={overlayState.config.fontScale}
     >
-        <OverlaySubtitles
-            state={overlayState}
-            {merged}
-            {send}
-            onOpenSettings={() => void showSettingsWindow()}
-        />
+        <OverlaySubtitles state={overlayState} {leaving} {merged} {previewing} {send} />
     </main>
     {#each EDGES as edge}
         <div

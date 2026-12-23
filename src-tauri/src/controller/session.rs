@@ -1,6 +1,6 @@
 use super::provider::{self, Event as ProviderEvent, FragmentKind};
 use super::route::{ActiveRoute, CaptureKey, Draining, ProviderKey, Session};
-use super::state::{ClockChange, RouteState, TranslationState};
+use super::state::{RouteState, TranslationState};
 use super::transcript::TranscriptTurn;
 use super::{Action, ControllerActor, MICROPHONE_ROUTE, ROUTE_IDS};
 use crate::audio::capture::{AudioSink, AudioState, CaptureRequest};
@@ -602,13 +602,7 @@ impl ControllerActor {
             .values()
             .map(|route| route.state)
             .collect::<Vec<_>>();
-        let next = self.translation_state.aggregated(&states);
-        match self.translation_state.clock_change(next) {
-            ClockChange::Hold => self.session_clock.pause(),
-            ClockChange::Continue => self.session_clock.resume(),
-            ClockChange::None => {}
-        }
-        self.translation_state = next;
+        self.translation_state = self.translation_state.aggregated(&states);
     }
 
     fn push_fragment(
@@ -663,7 +657,7 @@ impl ControllerActor {
                     .push(turn.clone());
             }
             if let Some(journal) = self.journal.as_mut() {
-                journal.add(turn, self.session_clock.elapsed());
+                journal.add(turn);
                 if let Err(error) = journal.persist(&self.app) {
                     self.set_notice(error);
                 }

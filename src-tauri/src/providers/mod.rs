@@ -2,7 +2,7 @@ pub mod openai_realtime;
 pub mod qwen_realtime;
 pub mod soniox_realtime;
 
-use futures_util::{Stream, StreamExt};
+use futures_util::{SinkExt, Stream, StreamExt};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -100,6 +100,114 @@ fn bearer_request(url: &str, api_key: &str) -> Result<Request, String> {
     value.set_sensitive(true);
     request.headers_mut().insert(AUTHORIZATION, value);
     Ok(request)
+}
+
+/// What testing a provider's key found. No reason travels with it: the interface has one
+/// line for each.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Verdict {
+    Ok,
+    KeyRejected,
+    Failed,
+}
+
+impl Verdict {
+    /// A refusal by its status, on the upgrade or in a message: only the statuses that
+    /// mean the key blame it, any other failure is the connection's.
+    pub fn refused(status: u64) -> Verdict {
+        if matches!(status, 401 | 403) {
+            Verdict::KeyRejected
+        } else {
+            Verdict::Failed
+        }
+    }
+}
+
+/// How to test a provider's key through the endpoint its sessions use.
+pub struct Probe {
+    pub url: String,
+    /// Sent once connected, for a server that says nothing until spoken to.
+    pub opening: Vec<String>,
+    /// Reads one server message; `None` keeps listening.
+    pub judge: fn(&str) -> Option<Verdict>,
+}
+
+const PROBE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Where a provider refuses a bad key is not documented, so both places are read: the
+/// upgrade response and the first messages after it.
+pub async fn probe(probe: Probe, api_key: &str) -> Verdict {
+    let log = SessionLog("probe".into());
+    let verdict = tokio::time::timeout(PROBE_LIMIT, answer(&log, &probe, api_key))
+        .await
+        .unwrap_or(Verdict::Failed);
+    log.log(format!("verdict={verdict:?}"));
+    verdict
+}
+
+async fn answer(log: &SessionLog, probe: &Probe, api_key: &str) -> Verdict {
+    let Ok(request) = bearer_request(&probe.url, api_key) else {
+        return Verdict::Failed;
+    };
+    let mut socket = match tokio_tungstenite::connect_async(request).await {
+        Ok((socket, _)) => socket,
+        Err(error) => {
+            // Not `connect_error`: the body can name the workspace or echo the key.
+            log.log(match &error {
+                tokio_tungstenite::tungstenite::Error::Http(response) => {
+                    format!("handshake_refused status={}", response.status())
+                }
+                other => format!("handshake_failed {other}"),
+            });
+            return refusal(&error);
+        }
+    };
+    for message in &probe.opening {
+        if socket
+            .send(Message::Text(message.as_str().into()))
+            .await
+            .is_err()
+        {
+            return Verdict::Failed;
+        }
+    }
+    let mut verdict = Verdict::Failed;
+    drain(&mut socket, PROBE_LIMIT, |text| {
+        (probe.judge)(text).map(|found| verdict = found).is_some()
+    })
+    .await;
+    let _ = socket.close(None).await;
+    verdict
+}
+
+fn refusal(error: &tokio_tungstenite::tungstenite::Error) -> Verdict {
+    match error {
+        tokio_tungstenite::tungstenite::Error::Http(response) => {
+            Verdict::refused(response.status().as_u16().into())
+        }
+        _ => Verdict::Failed,
+    }
+}
+
+/// Judges a server that speaks the realtime protocol: it greets a connection it accepts,
+/// and names a key it does not in `error.code`.
+pub fn judge_realtime(text: &str) -> Option<Verdict> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value.get("type")?.as_str()? != "error" {
+        return Some(Verdict::Ok);
+    }
+    let code = value
+        .pointer("/error/code")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    // OpenAI writes `invalid_api_key`, Alibaba both that and `InvalidApiKey`.
+    let key_refused = code.replace('_', "").eq_ignore_ascii_case("invalidapikey");
+    Some(if key_refused {
+        Verdict::KeyRejected
+    } else {
+        Verdict::Failed
+    })
 }
 
 /// What every translator reports, whatever its wire protocol. Providers speak this so the
@@ -452,6 +560,52 @@ mod tests {
                 &secrets
             ),
             "failed [redacted].cn-beijing.maas.aliyuncs.com with [redacted]"
+        );
+    }
+
+    #[test]
+    fn a_refused_upgrade_blames_the_key_only_for_the_statuses_that_mean_it() {
+        use tokio_tungstenite::tungstenite::{http::Response, Error};
+        let refused = |status: u16| {
+            refusal(&Error::Http(
+                Response::builder().status(status).body(None).unwrap(),
+            ))
+        };
+        assert_eq!(refused(401), Verdict::KeyRejected);
+        assert_eq!(refused(403), Verdict::KeyRejected);
+        assert_eq!(refused(404), Verdict::Failed);
+        assert_eq!(refused(503), Verdict::Failed);
+        assert_eq!(refusal(&Error::ConnectionClosed), Verdict::Failed);
+    }
+
+    #[test]
+    fn a_realtime_server_greets_a_good_key_and_names_a_bad_one() {
+        for (event, verdict) in [
+            (r#"{"type":"session.created"}"#, Some(Verdict::Ok)),
+            (
+                r#"{"type":"error","error":{"code":"invalid_api_key"}}"#,
+                Some(Verdict::KeyRejected),
+            ),
+            (
+                r#"{"type":"error","error":{"code":"InvalidApiKey"}}"#,
+                Some(Verdict::KeyRejected),
+            ),
+            (
+                r#"{"type":"error","error":{"code":"model_not_found"}}"#,
+                Some(Verdict::Failed),
+            ),
+            (r#"{"type":"error"}"#, Some(Verdict::Failed)),
+            ("not json", None),
+        ] {
+            assert_eq!(judge_realtime(event), verdict, "{event}");
+        }
+    }
+
+    #[test]
+    fn a_verdict_reaches_the_interface_in_its_spelling() {
+        assert_eq!(
+            serde_json::to_string(&Verdict::KeyRejected).unwrap(),
+            r#""keyRejected""#
         );
     }
 

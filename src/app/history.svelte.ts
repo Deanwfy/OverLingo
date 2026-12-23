@@ -1,6 +1,12 @@
 import { t } from '../core/locale.svelte';
 import { invoke } from '../core/runtime.js';
-import type { RouteId, SessionDetail, SessionExportMode, SessionSummary } from './types';
+import type {
+    RouteId,
+    SessionDetail,
+    SessionExportFormat,
+    SessionExportMode,
+    SessionSummary,
+} from './types';
 
 export interface HistoryDeps {
     notify: (message: string, error?: boolean) => void;
@@ -63,11 +69,11 @@ export class HistoryState {
         }
     }
 
-    async export(mode: SessionExportMode) {
-        if (!this.selected) return;
+    async export(ids: string[], format: SessionExportFormat, mode: SessionExportMode) {
         try {
-            const saved = await invoke('export_session', {
-                id: this.selected.id,
+            const saved = await invoke('export_sessions', {
+                ids,
+                format,
                 mode,
                 labels: {
                     system: this.deps.routeName('system'),

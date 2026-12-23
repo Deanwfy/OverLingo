@@ -5,7 +5,7 @@ use crate::app_config::resolve_locale;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{IconMenuItem, IconMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{App, AppHandle, Manager, WebviewWindow, Wry};
+use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow, Wry};
 
 const OPEN_ID: &str = "open-settings";
 const TRANSLATION_ID: &str = "toggle-translation";
@@ -115,10 +115,12 @@ pub fn install(app: &mut App, locale: &str) -> tauri::Result<()> {
 
     if let Some(main) = app.get_webview_window("main") {
         let window = main.clone();
+        let handle = app.handle().clone();
         main.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                set_dock_icon(&handle, false);
             }
         });
     }
@@ -150,8 +152,21 @@ pub fn install(app: &mut App, locale: &str) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Where the main window can be asked to land.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MainPage {
+    Services,
+    History,
+    General,
+}
+
+/// Without a page the window comes forward on whichever one it was left on.
 #[tauri::command]
-pub fn show_settings_window(app: AppHandle) -> Result<(), String> {
+pub fn show_settings_window(app: AppHandle, page: Option<MainPage>) -> Result<(), String> {
+    if let Some(page) = page {
+        let _ = app.emit_to("main", "main://page", page);
+    }
     show_settings(&app)
 }
 
@@ -225,11 +240,27 @@ pub fn show_settings(app: &AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "Settings window is unavailable".to_string())?;
+    set_dock_icon(app, true);
     window.show().map_err(error_text)?;
     window.unminimize().map_err(error_text)?;
     activate_and_focus(app, &window)?;
     Ok(())
 }
+
+/// The app lives in the menu bar, but its main window is an ordinary one: while it is
+/// open the app is in the Dock and the app switcher like any other, so the window can be
+/// found again once something covers it.
+#[cfg(target_os = "macos")]
+fn set_dock_icon(app: &AppHandle, visible: bool) {
+    let _ = app.set_activation_policy(if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_icon(_app: &AppHandle, _visible: bool) {}
 
 #[cfg(target_os = "macos")]
 fn activate_and_focus(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
@@ -282,7 +313,7 @@ fn configure_overlay(window: &WebviewWindow) -> tauri::Result<()> {
 fn round_corners(window: &WebviewWindow) {
     use objc2_app_kit::NSWindow;
 
-    const RADIUS: f64 = 16.0;
+    const RADIUS: f64 = 14.0;
     let Ok(raw_window) = window.ns_window() else {
         return;
     };

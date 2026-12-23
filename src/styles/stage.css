@@ -1,5 +1,5 @@
 /* The subtitle box fills the page; the control windows hang off it as overlay_chrome.rs
-   places them: the toolbar on the box's top-right corner, the panel below the toolbar. */
+   places them: the toolbar centred over the box, the open panel centred over the toolbar. */
 #stage {
     position: relative;
     width: 100%;
@@ -9,16 +9,16 @@
 #toolbar,
 #panel {
     position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
 }
 
 #toolbar {
-    right: 0;
     bottom: 100%;
     z-index: 2;
 }
 
 #panel {
-    top: 0;
     z-index: 3;
 }
 

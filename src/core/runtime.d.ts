@@ -1,4 +1,4 @@
-import type { Commands, ControllerAction, ControllerSnapshot, UpdateStatus } from '../app/types';
+import type { Commands, ControllerAction, ControllerSnapshot, MainView, OverlayPanel, UpdateStatus } from '../app/types';
 
 export function invoke<K extends keyof Commands>(
     command: K,
@@ -10,17 +10,23 @@ export function subscribeController(
     handler: (snapshot: ControllerSnapshot) => void,
 ): Promise<() => void>;
 export function sendControllerAction(request: ControllerAction): Promise<void>;
-export function showSettingsWindow(): Promise<void>;
+export function showSettingsWindow(page?: MainView | null): Promise<void>;
+export function onMainPage(handler: (page: MainView) => void): Promise<() => void>;
 export function onOverlayOutsideClick(handler: () => void): Promise<() => void>;
 export function onOverlayPointerHover(handler: (hovering: boolean) => void): Promise<() => void>;
 export function onOverlayPointerAt(
     handler: (point: [number, number] | null) => void,
 ): Promise<() => void>;
 export function setOverlayInteractiveHeight(height: number): Promise<void>;
-export function setOverlaySettingsOpen(open: boolean): Promise<void>;
-export function setOverlayChromeSize(size: { width: number; height: number; anchor?: number }): Promise<void>;
+export function setOverlayPanel(panel: OverlayPanel | null): Promise<void>;
+export function overlayPanelDrawn(drawn: { panel: OverlayPanel; width: number; height: number }): Promise<void>;
+export function overlayPanelPainted(): Promise<void>;
+export function setOverlayChromeSize(size: { width: number; height: number }): Promise<void>;
 export function dragOverlay(begin: boolean, edge?: string | null): Promise<void>;
-export function onOverlaySettingsOpen(handler: (open: boolean) => void): Promise<() => void>;
+export function onOverlayPanel(handler: (panel: OverlayPanel | null) => void): Promise<() => void>;
+export function onOverlayCentred(handler: (centred: boolean) => void): Promise<() => void>;
+export function setOverlayNoting(noting: boolean): Promise<void>;
+export function onOverlayRecordClosed(handler: (saved: boolean) => void): Promise<() => void>;
 export function dismissOverlayChrome(): Promise<void>;
 export function openExternal(url: string): Promise<void>;
 export const REPOSITORY_URL: string;

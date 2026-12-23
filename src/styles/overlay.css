@@ -15,19 +15,40 @@ body {
 .overlay-shell {
     --overlay-opacity: .75;
     --font-scale: 1;
-    /* The panel carries legibility while it is opaque; as it fades the glyphs have to
+    /* The box carries legibility while it is opaque; as it fades the glyphs have to
        carry it themselves, so the outline grows exactly as the backdrop disappears. */
     --subtitle-ink: calc(1 - var(--overlay-opacity));
+    --original: rgba(255, 255, 255, .72);
+    --translation: #fff;
+    --column: rgba(255, 255, 255, .05);
+    --notice: #2d2e34;
     position: relative;
     width: 100%;
     height: 100%;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, .16);
     /* On macOS the window itself is clipped 2px inside this (windowing.rs, round_corners). */
-    border-radius: 18px;
-    background: rgba(17, 18, 22, var(--overlay-opacity));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07);
-    color: rgba(255, 255, 255, .96);
+    border-radius: var(--radius-panel);
+    background: rgba(27, 28, 32, var(--overlay-opacity));
+    color: var(--translation);
+}
+
+/* Dragged near the middle of its screen the box is held there (overlay_drag.rs) and
+   shows it: a guide down its own middle, under the subtitles. */
+.overlay-shell::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(50% - .5px);
+    width: 1px;
+    background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, .42) 0 4px, transparent 4px 8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+.overlay-shell.centred::before {
+    opacity: 1;
 }
 
 /* The box's padding, which reads as a rim around the columns; overlay_pointer.rs keeps
@@ -87,26 +108,32 @@ body {
 
 /* Session metadata rather than subtitle content: present when the user reaches for the
    overlay, out of the way while they are reading. The pointer watcher drives it, since
-   the controls live in a window of their own and clicks may pass through this one. */
-.overlay-reveal {
-    opacity: 0;
-    transform: translateY(-3px);
-    transition: opacity 140ms ease, transform 140ms ease;
+   the controls live in a window of their own and clicks may pass through this one.
+   A route with something to report (connecting, failed) is not quiet and always shows;
+   so does every route while nothing is running. */
+.route-head {
+    transition: opacity 140ms ease, transform 140ms var(--ease);
 }
 
-.overlay-shell.pointer-over-controls .overlay-reveal {
+.route-head.quiet {
+    opacity: 0;
+    transform: translateY(-3px);
+}
+
+.overlay-shell.pointer-over-controls .route-head.quiet,
+.overlay-routes.idle .route-head.quiet {
     opacity: 1;
     transform: none;
 }
 
+/* The padding is the rim the handles cover. */
 .overlay-routes {
     width: 100%;
     height: 100%;
     min-height: 0;
     display: grid;
     grid-template-columns: repeat(var(--active-route-count), minmax(0, 1fr));
-    /* With the 1px border this is the 9px rim the handles cover; the columns' radius is
-       the box's minus the rim, so the two rings stay concentric. */
+    gap: 6px;
     padding: 8px;
 }
 
@@ -116,131 +143,134 @@ body {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 0 14px 12px;
-    border-radius: 9px;
-    background: rgba(255, 255, 255, .025);
+    padding: 12px 16px;
 }
 
-/* Two routes read as one sheet folded down the middle: square inner corners, one hairline. */
-.overlay-route:not(:last-child) {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-.overlay-route:not(:first-child) {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-}
-
+/* Side by side the box stays one sheet: a hairline in the gap, fading out at both ends. */
 .overlay-route + .overlay-route::before {
     content: "";
     position: absolute;
     top: 8px;
     bottom: 8px;
-    left: 0;
+    left: -3.5px;
     width: 1px;
     background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, .12) 20% 80%, transparent);
+    transition: opacity 120ms ease;
 }
 
-/* Floats over the subtitles, so they get the full height; every label in it carries its
-   own opaque background. */
+/* The guide stands in the same place, and reads as dashes only on its own. */
+.overlay-shell.centred .overlay-route + .overlay-route::before {
+    opacity: 0;
+}
+
+/* Floats over the turns in every layout: they keep the whole box whatever it says. */
 .overlay-route > header {
     position: absolute;
     z-index: 2;
-    top: 0;
-    right: 14px;
-    left: 14px;
-    height: 30px;
+    /* The capsules' padding brings what they say in line with the turns below. */
+    top: 6px;
+    right: 7px;
+    left: 7px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+/* Nothing running: the box says what it is set to hear and to translate into, in the
+   place of the subtitles (OverlaySubtitles slides the capsules there and back). */
+.overlay-routes.idle .overlay-route > header {
+    top: 50%;
+    justify-content: center;
+    transform: translateY(-50%);
+}
+
+/* What only informs is a tint on the box, not a surface of its own, so it never quite
+   hides what is behind. What is acted on (a failure, with its retry) stands on solid
+   ground like the toolbar. */
+.route-head {
+    min-width: 0;
+    min-height: 24px;
     display: flex;
     align-items: center;
-    overflow: hidden;
+    gap: 7px;
+    padding: 4px 11px 4px 9px;
+    border-radius: var(--radius-row);
+    background: rgba(18, 19, 22, .45);
 }
 
-/* A failure notice gets to wrap: the box passes clicks through, so its tooltip cannot be
-   relied on to show the rest of the message. */
-.overlay-route > header:has(.route-failure) {
-    height: auto;
-    min-height: 30px;
-    align-items: flex-start;
-    padding-top: 6px;
+/* On its way to another width (glide.ts) the words are cut by the capsule, not dotted. */
+.route-head.gliding .route-label {
+    text-overflow: clip;
 }
 
-.overlay-route.merged > header {
-    gap: 6px;
-    flex-wrap: wrap;
+.route-head.failed {
+    background: var(--notice);
 }
 
-/* Merged timeline: a colour bar in the route's badge colour says who is speaking. */
-.overlay-route.merged .overlay-turn {
-    padding-left: 9px;
-    border-left: 3px solid var(--route);
-}
-
-.route-direction {
-    display: inline-flex;
-    max-width: 100%;
-    padding: 3px 7px;
-    overflow: hidden;
-    border-radius: 6px;
-    background: var(--route-surface);
-    color: var(--route-ink);
-    font-size: 10px;
-    font-weight: 680;
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.overlay-route > header .route-status {
+/* Who is speaking is told by the icon and its colour alone. */
+.route-source {
     flex: none;
-    margin-left: 6px;
-    padding: 3px 7px;
-    border-radius: 6px;
-    background: var(--surface-solid);
-    color: rgba(232, 236, 255, .55);
-    font-size: 10px;
-    line-height: 1.2;
-    white-space: nowrap;
+    display: flex;
+    color: var(--route);
 }
 
-/* Sits where the transient status labels do, so a failed route reads the same way a
-   connecting one does instead of pushing the subtitles down. */
+.route-label {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--secondary-text);
+    font-size: var(--font-caption);
+    line-height: 15px;
+    text-overflow: ellipsis;
+    /* As with the subtitles: the fainter the ground, the more the letters carry themselves. */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, calc(.9 * var(--subtitle-ink)));
+    white-space: nowrap;
+    animation: preview-in 160ms ease;
+}
+
+/* A failure notice gets to wrap, and far enough for what providers send: the box passes
+   clicks through, so a tooltip cannot be relied on to show the rest of the message. */
 .route-failure {
-    flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-left: 6px;
-    padding: 2px 4px 2px 7px;
-    border-radius: 6px;
-    background: var(--surface-solid);
-    color: #ffb3b3;
-    font-size: 10px;
-    line-height: 1.2;
+    gap: 6px;
+    color: var(--danger-ink);
+    font-size: var(--font-caption);
+    line-height: 15px;
+    animation: preview-in 160ms ease;
+}
+
+.route-failure > .icon {
+    flex: none;
 }
 
 .route-failure > span {
     min-width: 0;
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 6;
     overflow: hidden;
+    overflow-wrap: anywhere;
 }
 
 .route-failure button {
     flex: none;
-    display: inline-flex;
-    padding: 3px;
+    height: 22px;
+    margin-left: 4px;
+    padding: 0 10px;
     border: 0;
-    border-radius: 5px;
-    background: rgba(255, 255, 255, .12);
-    color: inherit;
+    border-radius: 999px;
+    background: var(--control-on-row);
+    color: var(--text);
+    font-size: var(--font-caption);
+    font-weight: 600;
     cursor: pointer;
 }
 
-.route-failure button:hover {
-    background: rgba(255, 255, 255, .18);
+/* `.hover` and never :hover: see trackHover in hover.ts. */
+.route-failure button.hover {
+    background: var(--track);
 }
 
 .overlay-turns {
@@ -249,10 +279,44 @@ body {
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    gap: calc(8px * var(--font-scale));
+    gap: calc(10px * var(--font-scale));
     overflow: hidden;
     /* Older turns run off the top; fade them instead of slicing a line in half. */
-    mask-image: linear-gradient(to bottom, transparent, black calc(18px * var(--font-scale)));
+    mask-image: linear-gradient(to bottom, transparent var(--fade-from, 0), black calc(var(--fade-from, 0px) + 18px * var(--font-scale)));
+}
+
+/* A stopped session's subtitles, kept by OverlayApp for as long as this takes. */
+.overlay-turns.leaving {
+    animation: turns-out 200ms var(--ease) forwards;
+}
+
+@keyframes turns-out {
+    to { opacity: 0; }
+}
+
+/* While a capsule shows over the turns they fade out from under it instead of running
+   through it. */
+.overlay-shell.pointer-over-controls .overlay-turns,
+.overlay-route.noted .overlay-turns {
+    --fade-from: 28px;
+}
+
+/* Two routes in one column: a narrow column of source icons beside the turns. */
+.overlay-turns.sourced {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-content: end;
+    column-gap: 12px;
+}
+
+.overlay-turns.sourced > .route-source {
+    grid-column: 1;
+    /* Onto the first line of the turn beside it. */
+    padding-top: calc(3px * var(--font-scale));
+}
+
+.overlay-turns.sourced > .overlay-turn {
+    grid-column: 2;
 }
 
 .overlay-turn p,
@@ -260,6 +324,7 @@ body {
     display: block;
     margin: 0;
     overflow-wrap: anywhere;
+    line-height: 1.4;
     /* Painted under the fill, so the outline never thins the letterforms. */
     paint-order: stroke fill;
     -webkit-text-stroke: calc(3px * var(--font-scale)) rgba(0, 0, 0, calc(.8 * var(--subtitle-ink)));
@@ -267,45 +332,77 @@ body {
 }
 
 .overlay-turn p {
-    color: rgba(255, 255, 255, .62);
+    color: var(--original);
     font-size: calc(15px * var(--font-scale));
-    font-weight: 480;
-    line-height: 1.38;
+    font-weight: 400;
 }
 
 .overlay-turn strong {
-    color: rgba(255, 255, 255, .98);
+    color: var(--translation);
     font-size: calc(20px * var(--font-scale));
     font-weight: 650;
-    line-height: 1.38;
 }
 
 .overlay-turn p + strong {
     margin-top: calc(2px * var(--font-scale));
 }
 
+/* Only a sentence that has just begun comes in; one that gains words stays still. */
 .overlay-turn.draft {
     opacity: .78;
+    animation: turn-in 160ms var(--ease);
 }
 
+@keyframes turn-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+/* A turn like any other, only dimmed, shown while the settings panel is open: the
+   content and size settings show on it before anything is said. */
 .overlay-empty {
     margin: auto;
     align-self: center;
-    color: rgba(255, 255, 255, .3);
-    /* The size of a translation line, so the slider previews it before any arrives. */
-    font-size: calc(20px * var(--font-scale));
-    line-height: 1.38;
+    opacity: .36;
+    text-align: center;
+    animation: preview-in 160ms ease;
+}
+
+@keyframes preview-in {
+    from { opacity: 0; }
 }
 
 @media (max-width: 700px) {
     .overlay-route {
-        padding-inline: 9px;
+        padding-inline: 10px;
+    }
+
+    .overlay-route > header {
+        right: 1px;
+        left: 1px;
     }
 }
 
 @media (max-height: 220px) {
     .overlay-route {
-        padding-block: 0 7px;
+        padding-bottom: 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .route-head,
+    .overlay-shell::before,
+    .overlay-route + .overlay-route::before {
+        transition: none;
+    }
+
+    .overlay-turn.draft,
+    .overlay-empty,
+    .route-label,
+    .route-failure {
+        animation: none;
     }
 }
 }

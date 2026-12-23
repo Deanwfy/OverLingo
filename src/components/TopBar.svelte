@@ -3,23 +3,23 @@
     import type { MainView } from '../app/types';
 
     let { state }: { state: AppState } = $props();
-    const tabs: Array<{ id: MainView; label: string }> = [
-        { id: 'translation', label: 'translators' },
-        { id: 'history', label: 'history' },
-        { id: 'general', label: 'general' },
-    ];
+    const tabs: MainView[] = ['services', 'history', 'general'];
 </script>
 
 <header class="app-toolbar" data-tauri-drag-region>
     <div class="traffic-light-space" data-tauri-drag-region></div>
 
-    <nav class="segmented primary-navigation" aria-label={state.text('navigation')}>
+    <nav
+        class="primary-navigation"
+        aria-label={state.text('navigation')}
+        style:--count={tabs.length}
+        style:--index={tabs.indexOf(state.view)}
+    >
         {#each tabs as tab}
             <button
-                class:active={state.view === tab.id}
-                aria-current={state.view === tab.id ? 'page' : undefined}
-                onclick={() => state.setView(tab.id)}
-            >{state.text(tab.label)}</button>
+                aria-current={state.view === tab ? 'page' : undefined}
+                onclick={() => state.setView(tab)}
+            >{state.text(tab)}</button>
         {/each}
     </nav>
     <div data-tauri-drag-region></div>

@@ -1,6 +1,6 @@
 use super::{
-    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Joined, ProviderState,
-    SessionLog, DRAIN_LIMIT,
+    close_reason, dial, drain, judge_realtime, Connection, Event, Events, FragmentKind, Joined,
+    Probe, ProviderState, SessionLog, DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -88,7 +88,7 @@ async fn run_session(
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: Events,
 ) -> Result<(), String> {
-    let url = build_qwen_url(&cfg)?;
+    let url = endpoint(&cfg.region, &cfg.workspace_id, &cfg.model)?;
     let Some(ws_stream) = dial(&log, &url, &cfg.api_key, &mut stop_rx).await? else {
         return Ok(());
     };
@@ -180,9 +180,18 @@ async fn run_session(
     Ok(())
 }
 
-fn build_qwen_url(cfg: &QwenRealtimeConfig) -> Result<String, String> {
-    let model = cfg.model.trim();
-    let workspace_id = cfg.workspace_id.trim();
+/// The first event of a connection is the server's own `session.created`.
+pub fn probe(region: &str, workspace_id: &str, model: &str) -> Result<Probe, String> {
+    Ok(Probe {
+        url: endpoint(region, workspace_id, model)?,
+        opening: Vec::new(),
+        judge: judge_realtime,
+    })
+}
+
+fn endpoint(region: &str, workspace_id: &str, model: &str) -> Result<String, String> {
+    let model = model.trim();
+    let workspace_id = workspace_id.trim();
     if workspace_id.is_empty() {
         return Err("Qwen LiveTranslate requires a Model Studio Workspace ID".into());
     }
@@ -193,8 +202,8 @@ fn build_qwen_url(cfg: &QwenRealtimeConfig) -> Result<String, String> {
         return Err("Workspace ID contains unsupported characters".into());
     }
 
-    let Some(region) = crate::translators::qwen_region(&cfg.region) else {
-        return Err(format!("Unsupported Qwen region: {}", cfg.region));
+    let Some(region) = crate::translators::qwen_region(region) else {
+        return Err(format!("Unsupported Qwen region: {region}"));
     };
     Ok(format!(
         "wss://{workspace_id}.{region}.maas.aliyuncs.com/api-ws/v1/realtime?model={model}"
@@ -430,17 +439,15 @@ mod tests {
 
     #[test]
     fn builds_workspace_beijing_endpoint() {
-        let cfg = config("beijing", "ws-123", Protocol::LiveTranslate35);
         assert_eq!(
-            build_qwen_url(&cfg).unwrap(),
+            endpoint("beijing", "ws-123", QWEN35).unwrap(),
             format!("wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model={QWEN35}")
         );
     }
 
     #[test]
     fn requires_workspace_id() {
-        let cfg = config("beijing", "", Protocol::LiveTranslate38);
-        assert!(build_qwen_url(&cfg).is_err());
+        assert!(endpoint("beijing", "", QWEN35).is_err());
     }
 
     #[test]

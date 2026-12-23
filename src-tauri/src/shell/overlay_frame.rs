@@ -3,7 +3,7 @@
 //! Spaces, never undoes when the display returns.
 
 use super::overlay_chrome::{
-    bounds, screen_scale, set_frame, work_area, MIN_HEIGHT, MIN_WIDTH, OVERLAY_LABEL,
+    bounds, screen_area, screen_scale, set_frame, work_area, MIN_HEIGHT, MIN_WIDTH, OVERLAY_LABEL,
 };
 use crate::controller::AppController;
 use crate::geometry::Rect;
@@ -16,6 +16,13 @@ const GRIP: f64 = 48.0;
 const DEFAULT_HEIGHT: f64 = 220.0;
 const WIDTH_SHARE: f64 = 0.5;
 const BOTTOM_SHARE: f64 = 0.08;
+
+/// A display: the part windows are meant to sit in, and all of it.
+#[derive(Clone, Copy)]
+struct Screen {
+    work: Rect,
+    whole: Rect,
+}
 
 pub fn report(app: &AppHandle, frame: Rect) {
     app.state::<AppController>().overlay_frame_changed(frame);
@@ -88,23 +95,31 @@ pub fn watch_screens(app: &AppHandle) {
     std::mem::forget(observer);
 }
 
-fn screens(app: &AppHandle) -> Vec<Rect> {
+fn screen(monitor: &tauri::Monitor) -> Screen {
+    Screen {
+        work: work_area(monitor),
+        whole: screen_area(monitor),
+    }
+}
+
+fn screens(app: &AppHandle) -> Vec<Screen> {
     app.available_monitors()
-        .map(|monitors| monitors.iter().map(work_area).collect())
+        .map(|monitors| monitors.iter().map(screen).collect())
         .unwrap_or_default()
 }
 
-fn primary(app: &AppHandle) -> Option<Rect> {
-    app.primary_monitor().ok().flatten().as_ref().map(work_area)
+fn primary(app: &AppHandle) -> Option<Screen> {
+    app.primary_monitor().ok().flatten().as_ref().map(screen)
 }
 
 /// The saved spot if it is still on a screen. Otherwise the saved size, or on a first
 /// launch half the screen's width by `default_height`, laid out on the primary screen the
-/// way subtitles sit: centred, near the bottom.
+/// way subtitles sit: near the bottom, and in the middle of the whole screen, where a
+/// dragged box snaps, as far as a Dock or taskbar at the side leaves room.
 fn lay_out(
     saved: Option<Rect>,
-    screens: &[Rect],
-    primary: Option<Rect>,
+    screens: &[Screen],
+    primary: Option<Screen>,
     (min_width, min_height): (f64, f64),
     default_height: f64,
 ) -> Option<Rect> {
@@ -116,23 +131,26 @@ fn lay_out(
     if let Some(frame) = saved.filter(|frame| reachable(*frame, screens)) {
         return Some(frame);
     }
-    let screen = primary.or_else(|| screens.first().copied())?;
+    let Screen { work, whole } = primary.or_else(|| screens.first().copied())?;
     let (width, height) = saved.map_or(
-        ((screen.width * WIDTH_SHARE).max(min_width), default_height),
+        ((work.width * WIDTH_SHARE).max(min_width), default_height),
         |frame| (frame.width, frame.height),
     );
-    let width = width.min(screen.width);
-    let height = height.min(screen.height);
+    let width = width.min(work.width);
+    let height = height.min(work.height);
+    let centred = whole.x + (whole.width - width) / 2.0;
     Some(Rect {
-        x: screen.x + (screen.width - width) / 2.0,
-        y: (screen.y + screen.height * (1.0 - BOTTOM_SHARE) - height).max(screen.y),
+        x: centred.clamp(work.x, work.x + work.width - width),
+        y: (work.y + work.height * (1.0 - BOTTOM_SHARE) - height).max(work.y),
         width,
         height,
     })
 }
 
-fn reachable(frame: Rect, screens: &[Rect]) -> bool {
-    screens.iter().any(|screen| frame.overlaps_by(screen, GRIP))
+fn reachable(frame: Rect, screens: &[Screen]) -> bool {
+    screens
+        .iter()
+        .any(|screen| frame.overlaps_by(&screen.work, GRIP))
 }
 
 /// Before the event loop runs, a frame set beneath tao is only partly kept, so the
@@ -152,12 +170,17 @@ fn apply(overlay: &WebviewWindow, frame: Rect) {
 mod tests {
     use super::*;
 
-    const SCREEN: Rect = Rect {
+    const SCREEN: Screen = bare(Rect {
         x: 0.0,
         y: 0.0,
         width: 1920.0,
         height: 1080.0,
-    };
+    });
+
+    /// A screen with nothing of the system's on it.
+    const fn bare(whole: Rect) -> Screen {
+        Screen { work: whole, whole }
+    }
     const MIN: (f64, f64) = (520.0, 140.0);
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -169,7 +192,7 @@ mod tests {
         }
     }
 
-    fn laid_out(saved: Option<Rect>, screens: &[Rect]) -> Option<Rect> {
+    fn laid_out(saved: Option<Rect>, screens: &[Screen]) -> Option<Rect> {
         lay_out(
             saved,
             screens,
@@ -195,7 +218,7 @@ mod tests {
 
     #[test]
     fn accepts_a_frame_on_a_second_screen() {
-        let second = rect(1920.0, 0.0, 2560.0, 1440.0);
+        let second = bare(rect(1920.0, 0.0, 2560.0, 1440.0));
         let frame = rect(2500.0, 900.0, 1000.0, 360.0);
         assert_eq!(laid_out(Some(frame), &[SCREEN, second]), Some(frame));
     }
@@ -229,6 +252,27 @@ mod tests {
             laid_out(None, &[SCREEN]),
             Some(rect(480.0, 773.6, 960.0, 220.0))
         );
+    }
+
+    #[test]
+    fn first_launch_is_centred_on_the_whole_screen_beside_a_dock() {
+        let docked = Screen {
+            work: rect(60.0, 25.0, 1860.0, 1055.0),
+            whole: SCREEN.whole,
+        };
+        let frame = laid_out(None, &[docked]).unwrap();
+        assert_eq!(frame.x + frame.width / 2.0, 960.0);
+        assert_eq!(frame.width, 930.0);
+    }
+
+    #[test]
+    fn a_wide_frame_stays_clear_of_a_dock_at_the_side() {
+        let docked = Screen {
+            work: rect(60.0, 0.0, 1860.0, 1080.0),
+            whole: SCREEN.whole,
+        };
+        let frame = laid_out(Some(rect(5000.0, 0.0, 1850.0, 360.0)), &[docked]).unwrap();
+        assert_eq!(frame.x, 60.0);
     }
 
     #[test]

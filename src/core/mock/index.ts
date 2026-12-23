@@ -5,5 +5,5 @@
 // the same types the app reads, so a change to those shapes fails the type check here.
 
 export { getAutostartStatus, getUpdateStatus, invoke, setAutostartEnabled } from './commands';
-export { onOverlaySettingsOpen, setOverlaySettingsOpen } from './chrome';
+export { onOverlayPanel, onOverlayRecordClosed, setOverlayPanel } from './chrome';
 export { sendControllerAction, subscribeController } from './controller';

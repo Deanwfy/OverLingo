@@ -50,15 +50,15 @@ const overlayStage = ({ shadow = false, chrome = "shown", pad }) => `
     /* base.css clips html, body, and #overlay; the shadow has to escape the panel box. */
     html, body, #overlay { overflow: visible !important; }
     body { padding: ${pad.top}px ${pad.side}px ${pad.bottom}px !important; }
-    .overlay-shell { box-shadow: ${shadow ? `${SHADOW.css}, inset 0 1px 0 rgba(255, 255, 255, .07)` : "none"}; }
-    .overlay-chrome nav, .overlay-settings-panel { box-shadow: ${shadow ? TOOLBAR.shadow : "none"}; }
+    .overlay-shell { box-shadow: ${shadow ? SHADOW.css : "none"}; }
+    .overlay-chrome nav, .overlay-panel { box-shadow: ${shadow ? TOOLBAR.shadow : "none"}; }
     ${chrome === "hidden" ? "#toolbar, #panel { display: none; }" : ""}
     .overlay-reveal { opacity: ${chrome === "hidden" ? 0 : 1} !important; transform: none !important; }
 `;
 // The main window as macOS frames it: rounded corners and traffic lights in the title bar.
 const mainStage = `
     html, body { background: transparent !important; }
-    .app-shell { background: var(--background); border-radius: 10px; overflow: hidden; border: 1px solid rgba(0, 0, 0, .12); }
+    .app-shell { background: var(--ground); border-radius: 10px; overflow: hidden; border: 1px solid rgba(0, 0, 0, .12); }
     .traffic-light-space { position: relative; width: 56px; }
     .traffic-light-space::before {
         content: ""; position: absolute; left: 0; top: 50%; width: 12px; height: 12px; border-radius: 50%;
@@ -227,7 +227,7 @@ async function openOverlay({ scene = "meeting", speed, layout, shadow = false, c
 }
 const demoFinished = () => waitFor(`document.documentElement.dataset.demoFinished === "true"`, 60000);
 // Stopping makes the mock save the session, the way the app does.
-const stopDemo = () => evaluate(`document.querySelector(".stop-translation").click(); true`);
+const stopDemo = () => evaluate(`document.querySelector(".translation-switch .stop").click(); true`);
 const stillTo = async (...files) => {
     await screenshot(files[0]);
     for (const file of files.slice(1)) copyFileSync(files[0], file);
@@ -239,7 +239,7 @@ await evaluate(`localStorage.clear(); true`);
 await waitFor(`document.getElementById("toolbar").offsetHeight > 0`);
 TOOLBAR.height = await evaluate(`document.getElementById("toolbar").offsetHeight`);
 await openOverlay({ speed: 1 / SLOWDOWN, shadow: true });
-console.log("labels:", await evaluate(`[...document.querySelectorAll(".route-direction, .translation-control")].map((n) => n.textContent.trim()).join(" | ")`));
+console.log("labels:", await evaluate(`[...document.querySelectorAll(".route-label")].map((n) => n.textContent.trim()).join(" | ")`));
 const frames = [];
 const interval = (1000 / fps) * SLOWDOWN;
 const started = Date.now();
@@ -279,7 +279,7 @@ await stillTo(docs("overlay-merged.png"), github("overlay-merged.png"));
 
 await openOverlay({ speed: 4, panel: { width: 1080, height: 580 } });
 await demoFinished();
-await evaluate(`document.querySelector("#toolbar button[aria-expanded]").click(); true`);
+await evaluate(`document.querySelectorAll("#toolbar button[aria-expanded]")[1].click(); true`);
 await sleep(400);
 await stillTo(docs("overlay-settings.png"), github("overlay-settings.png"));
 
@@ -289,7 +289,7 @@ const openMain = async () => {
     await waitFor(`!!document.querySelector(".app-shell")`);
 };
 await openMain();
-await evaluate(`[...document.querySelectorAll(".translator-sidebar nav button")].find((b) => b.textContent.includes("Qwen")).click(); true`);
+await evaluate(`[...document.querySelectorAll(".service-list nav button")].find((b) => b.textContent.includes("Qwen")).click(); true`);
 await sleep(300);
 await stillTo(docs("main-translators.png"), github("main-translators.png"));
 

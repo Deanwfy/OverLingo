@@ -11,14 +11,15 @@ import type {
 import type { Surface } from '../runtime';
 import { translator } from '../translators.js';
 import { locale } from '../i18n.js';
+import { announceRecord } from './chrome';
 import { readyEngines } from './keys';
 import { saveSession } from './sessions';
 import { readJson, writeJson } from './storage';
 
 type Command = Extract<ControllerAction, { type: 'translation' }>['command'];
 type PreviewRoute = Omit<ControllerSnapshot['routes'][RouteId], 'turns'> & {
-    /** `elapsed` places a turn in the saved session, as the Rust journal's clock does. */
-    turns: Array<TranscriptTurn & { elapsed: number }>;
+    /** When a turn began and ended, in milliseconds since the start, as the Rust journal keeps them. */
+    turns: Array<TranscriptTurn & { began: number; ended: number }>;
 };
 /** The snapshot every surface is sent, plus what only the preview needs to remember. */
 export interface PreviewState extends Omit<ControllerSnapshot, 'routes'> {
@@ -160,7 +161,6 @@ function snapshot(): PreviewState {
         locale: resolved(config.locale),
         preferredLocale: config.locale,
         translationState: 'stopped',
-        elapsedSeconds: 0,
         overlayVisible: true,
         config: structuredClone(config.overlay),
         // The demo listens to Zoom through AirPods, so the settings panel has something to show.
@@ -183,11 +183,12 @@ function snapshot(): PreviewState {
 function setTranslation(command: Command) {
     const state = snapshot();
     if (command === 'stop' || command === 'pause') {
-        timers.forEach(clearInterval);
+        timers.forEach(clearTimeout);
         timers = [];
         demoRun += 1;
         state.translationState = command === 'pause' ? 'paused' : 'stopped';
         if (command === 'stop') {
+            if (Object.values(state.routes).some(route => route.turns.length > 0)) announceRecord(true);
             saveSession(state, demoParams().has('autostart') ? SCENE_TITLES[demoScene()] : null);
             for (const route of Object.values(state.routes)) {
                 route.turns = [];
@@ -199,12 +200,10 @@ function setTranslation(command: Command) {
     }
     if (command === 'resume') {
         state.translationState = 'running';
-        tickElapsed(state);
     } else if (command === 'start') {
         state.translationState = 'starting';
         state.overlayVisible = true;
         state.config.enabled = true;
-        state.elapsedSeconds = 0;
         state.startedAt = demoStart().toISOString();
         timers.push(setTimeout(() => {
             state.translationState = 'running';
@@ -218,14 +217,6 @@ function setTranslation(command: Command) {
         playDemo(state);
     }
     broadcast();
-}
-
-// Only a resumed session ticks by the wall clock; a playing demo keeps its own time.
-function tickElapsed(state: PreviewState) {
-    timers.push(setInterval(() => {
-        state.elapsedSeconds += 1;
-        broadcast();
-    }, 1000 / demoSpeed()));
 }
 
 // Sessions the demo saves get a name instead of the timestamp the app would use.
@@ -282,19 +273,11 @@ async function playDemo(state: PreviewState) {
     const run = ++demoRun;
     // The session clock is advanced by these waits, never read from a timer, so every time
     // the demo produces is the same on every run however late the browser's timers fire.
-    // A wait stops at each full second to tick the clock.
     const started = Date.parse(state.startedAt ?? '');
     let clock = 0;
     const wait = async (ms: number) => {
-        for (let step; ms > 0; ms -= step) {
-            step = Math.min(ms, 1000 - clock % 1000);
-            await new Promise(resolve => timers.push(setTimeout(resolve, step / demoSpeed())));
-            clock += step;
-            if (clock % 1000 === 0) {
-                state.elapsedSeconds = clock / 1000;
-                broadcast();
-            }
-        }
+        await new Promise(resolve => timers.push(setTimeout(resolve, ms / demoSpeed())));
+        clock += ms;
     };
     await wait(1500);
     for (const [routeId, text] of DEMO_SCENES[demoScene()]) {
@@ -304,6 +287,7 @@ async function playDemo(state: PreviewState) {
         const original = speaks(route.config.sourceLanguage);
         const translation = speaks(route.config.targetLanguage);
         const latin = !isCjk(original);
+        const began = clock;
         for (const piece of pieces(original)) {
             route.draft.original += piece;
             broadcast();
@@ -322,7 +306,8 @@ async function playDemo(state: PreviewState) {
             original,
             translation,
             timestamp: new Date(started + clock).toISOString(),
-            elapsed: state.elapsedSeconds,
+            began,
+            ended: clock,
             ...route.config,
         });
         route.draft = { original: '', translation: '' };

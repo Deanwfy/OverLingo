@@ -1,17 +1,11 @@
 <script lang="ts">
     import type { AppState } from '../app/state.svelte';
-    import type { SessionExportMode, SessionSummary } from '../app/types';
-    import { formatDate, formatDuration } from '../app/format';
+    import { routeIcon, type SessionSummary } from '../app/types';
+    import { formatDate, formatLength } from '../app/format';
+    import ExportMenu from './ExportMenu.svelte';
     import Icon from './Icon.svelte';
 
-    const EXPORT_MODES: Array<{ mode: SessionExportMode; label: string }> = [
-        { mode: 'source', label: 'exportSource' },
-        { mode: 'target', label: 'exportTarget' },
-        { mode: 'both', label: 'exportBoth' },
-    ];
-
     let { state: app }: { state: AppState } = $props();
-    let exportOpen = $state(false);
     let renaming = $state(false);
     let draftTitle = $state('');
     let selecting = $state(false);
@@ -25,7 +19,6 @@
 
     $effect(() => {
         void app.history.selected?.id;
-        exportOpen = false;
         renaming = false;
     });
 
@@ -43,11 +36,6 @@
     function onRenameKey(event: KeyboardEvent) {
         if (event.key === 'Enter') commitRename();
         else if (event.key === 'Escape') renaming = false;
-    }
-
-    function exportSession(mode: SessionExportMode) {
-        exportOpen = false;
-        void app.history.export(mode);
     }
 
     function stopSelecting() {
@@ -85,144 +73,116 @@
     }
 </script>
 
-<svelte:document onclick={() => { exportOpen = false; }} />
+{#snippet when(session: SessionSummary)}
+    {formatDate(session.created_at)} · <span class="history-length">{formatLength(session.duration_sec)}</span>
+{/snippet}
 
 {#snippet summary(session: SessionSummary)}
     <strong>{session.title}</strong>
-    <span>{formatDate(session.created_at)} · {formatDuration(session.duration_sec)}</span>
+    <span>{@render when(session)}</span>
 {/snippet}
 
-<div class="preference-view history-view">
-    <header class="page-heading">
-        <h1>{app.text('history')}</h1>
-    </header>
-
-    <div class="history-layout">
-        <aside class="history-sidebar">
-            {#if app.history.items.length === 0}
-                <div class="history-placeholder">
-                    {#if app.history.loading}
-                        {app.text('loading')}
-                    {:else}
-                        <Icon name="history" size={24} />
-                        <span>{app.text('noHistory')}</span>
-                    {/if}
-                </div>
-            {:else}
-                <header>
+<div class="page history-view">
+    <h1 class="visually-hidden">{app.text('history')}</h1>
+    <aside class="history-sidebar">
+        {#if app.history.items.length === 0}
+            <div class="history-placeholder">
+                {#if app.history.loading}
+                    {app.text('loading')}
+                {:else}
+                    <Icon name="history" size={24} />
+                    <span>{app.text('noHistory')}</span>
+                {/if}
+            </div>
+        {:else}
+            <header>
+                {#if selecting}
+                    <strong>{app.text('selectedCount', { count: picked.length })}</strong>
+                    <button class="button ghost" aria-pressed={allPicked} onclick={toggleAll}>{app.text('selectAll')}</button>
+                    <button class="button ghost" onclick={stopSelecting}>{app.text('cancel')}</button>
+                {:else}
+                    <span>{app.text('sessionCount', { count: app.history.items.length })}</span>
+                    <button class="button" onclick={() => selecting = true}>{app.text('select')}</button>
+                {/if}
+            </header>
+            <div class="history-list">
+                {#each app.history.items as session (session.id)}
                     {#if selecting}
-                        <label>
+                        <label class="history-item pickable">
                             <span class="tick">
-                                <input
-                                    type="checkbox"
-                                    aria-label={app.text('selectAll')}
-                                    checked={allPicked}
-                                    indeterminate={picked.length > 0 && !allPicked}
-                                    onchange={toggleAll}
-                                />
+                                <input type="checkbox" bind:group={checked} value={session.id} />
                                 <i></i>
                             </span>
-                            {app.text('selectedCount', { count: picked.length })}
+                            {@render summary(session)}
                         </label>
-                        <div class="history-actions">
-                            <button
-                                class="icon-button destructive"
-                                aria-label={app.text('delete')}
-                                disabled={picked.length === 0}
-                                onclick={deletePicked}
-                            >
-                                <Icon name="trash" size={18} />
-                            </button>
-                            <button class="secondary-button" onclick={stopSelecting}>{app.text('cancel')}</button>
-                        </div>
                     {:else}
-                        <span>{app.text('sessionCount', { count: app.history.items.length })}</span>
-                        <button class="secondary-button" onclick={() => selecting = true}>{app.text('select')}</button>
+                        <button
+                            class="history-item"
+                            aria-current={app.history.selected?.id === session.id ? 'true' : undefined}
+                            onclick={() => app.history.select(session)}
+                        >
+                            {@render summary(session)}
+                        </button>
                     {/if}
-                </header>
-                <div class="history-list">
-                    {#each app.history.items as session (session.id)}
-                        {#if selecting}
-                            <label class:active={app.history.selected?.id === session.id} class="history-item pickable">
-                                <span class="tick">
-                                    <input type="checkbox" bind:group={checked} value={session.id} />
-                                    <i></i>
-                                </span>
-                                {@render summary(session)}
-                            </label>
-                        {:else}
-                            <button
-                                class:active={app.history.selected?.id === session.id}
-                                class="history-item"
-                                onclick={() => app.history.select(session)}
-                            >
-                                {@render summary(session)}
-                            </button>
-                        {/if}
-                    {/each}
+                {/each}
+            </div>
+            {#if selecting}
+                <div class="history-bulk">
+                    <ExportMenu state={app} ids={picked} />
+                    <button class="button danger-fill" disabled={picked.length === 0} onclick={deletePicked}>
+                        {app.text('deleteCount', { count: picked.length })}
+                    </button>
                 </div>
             {/if}
-        </aside>
+        {/if}
+    </aside>
 
-        <article class="history-detail">
-            {#if !app.history.selected}
-                <div class="history-placeholder detail-placeholder">{app.text('selectSession')}</div>
-            {:else}
-                <header>
-                    <div class="history-title">
-                        {#if renaming}
-                            <input
-                                use:focusField
-                                aria-label={app.text('rename')}
-                                bind:value={draftTitle}
-                                maxlength="120"
-                                onblur={commitRename}
-                                onkeydown={onRenameKey}
-                            />
-                        {:else}
-                            <h2>{app.history.selected.title}</h2>
-                        {/if}
-                        <p>{formatDate(app.history.selected.created_at)} · {formatDuration(app.history.selected.duration_sec)}</p>
-                    </div>
-                    <div class="history-actions">
-                        <div class="menu-anchor">
-                            <button
-                                class="icon-button"
-                                aria-expanded={exportOpen}
-                                aria-haspopup="menu"
-                                aria-label={app.text('export')}
-                                onclick={(event) => { event.stopPropagation(); exportOpen = !exportOpen; }}
-                            >
-                                <Icon name="export" size={18} />
-                            </button>
-                            {#if exportOpen}
-                                <div class="popup-menu" role="menu">
-                                    {#each EXPORT_MODES as option}
-                                        <button role="menuitem" onclick={() => exportSession(option.mode)}>
-                                            {app.text(option.label)}
-                                        </button>
-                                    {/each}
-                                </div>
-                            {/if}
-                        </div>
-                        <button class="icon-button" aria-label={app.text('rename')} onclick={startRename}>
-                            <Icon name="rename" size={18} />
-                        </button>
-                        <button class="icon-button destructive" aria-label={app.text('delete')} onclick={deleteOpen}>
-                            <Icon name="trash" size={18} />
-                        </button>
-                    </div>
-                </header>
-                <div class="history-turns">
-                    {#each app.history.segments as segment}
-                        <section class="history-turn">
-                            <small>{segment.ts} · {app.routeName(segment.route_id)}</small>
-                            {#if segment.src}<p>{segment.src}</p>{/if}
-                            <strong>{segment.tgt}</strong>
-                        </section>
-                    {/each}
+    <article class="panel history-detail">
+        {#if !app.history.selected}
+            <div class="history-placeholder">{app.text('selectSession')}</div>
+        {:else}
+            <header>
+                <div class="history-title">
+                    {#if renaming}
+                        <input
+                            use:focusField
+                            aria-label={app.text('rename')}
+                            bind:value={draftTitle}
+                            maxlength="120"
+                            onblur={commitRename}
+                            onkeydown={onRenameKey}
+                        />
+                    {:else}
+                        <h2>{app.history.selected.title}</h2>
+                    {/if}
+                    <p>{@render when(app.history.selected)}</p>
                 </div>
-            {/if}
-        </article>
-    </div>
+                <div class="history-actions">
+                    {#key app.history.selected.id}
+                        <ExportMenu state={app} ids={[app.history.selected.id]} icon />
+                    {/key}
+                    <button class="icon-button" aria-label={app.text('rename')} title={app.text('rename')} onclick={startRename}>
+                        <Icon name="rename" size={16} />
+                    </button>
+                    <button class="icon-button danger" aria-label={app.text('delete')} title={app.text('delete')} onclick={deleteOpen}>
+                        <Icon name="trash" size={16} />
+                    </button>
+                </div>
+            </header>
+            <div class="history-turns">
+                {#each app.history.segments as segment}
+                    <section class="history-turn" data-route={segment.route_id}>
+                        <small>
+                            <span role="img" aria-label={app.routeName(segment.route_id)}>
+                                <Icon name={routeIcon(segment.route_id)} size={13} />
+                            </span>
+                            {segment.ts}
+                        </small>
+                        {#if segment.src}<p>{segment.src}</p>{/if}
+                        <strong>{segment.tgt}</strong>
+                    </section>
+                {/each}
+            </div>
+        {/if}
+    </article>
 </div>

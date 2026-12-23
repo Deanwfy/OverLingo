@@ -4,6 +4,8 @@
     let {
         saved,
         secret = false,
+        primary = false,
+        focused = false,
         placeholder,
         label,
         disabled,
@@ -14,6 +16,10 @@
         /** What is stored, as it may be shown; empty when nothing is. */
         saved: string;
         secret?: boolean;
+        /** The one field the page is waiting on; its save button leads. */
+        primary?: boolean;
+        /** Takes the cursor when it appears empty. */
+        focused?: boolean;
         placeholder: string;
         label: string;
         disabled: boolean;
@@ -42,10 +48,10 @@
 {#if saved && !replacing}
     <div class="saved-field">
         <code>{saved}</code>
-        <button class="secondary-button" {disabled} onclick={() => replacing = true}>
+        <button class="button" {disabled} onclick={() => replacing = true}>
             {text('replace')}
         </button>
-        <button class="secondary-button destructive" {disabled} onclick={clear}>
+        <button class="button danger" {disabled} onclick={clear}>
             {text('clear')}
         </button>
     </div>
@@ -57,15 +63,15 @@
             class:secret
             bind:value={draft}
             {disabled}
-            autofocus={replacing}
+            autofocus={replacing || focused}
             autocomplete="off"
             spellcheck="false"
             {placeholder}
             aria-label={label}
         />
-        <button class="secondary-button" disabled={disabled || !draft.trim()}>{text('save')}</button>
+        <button class="button" class:primary disabled={disabled || !draft.trim()}>{text('save')}</button>
         {#if replacing}
-            <button type="button" class="secondary-button" onclick={stopEditing}>{text('cancel')}</button>
+            <button type="button" class="button ghost" onclick={stopEditing}>{text('cancel')}</button>
         {/if}
     </form>
 {/if}

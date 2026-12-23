@@ -1,28 +1,71 @@
 @layer views {
 .history-view {
-    padding-top: 20px;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 14px;
 }
 
-.history-layout {
-    display: grid;
-    grid-template-columns: 285px minmax(0, 1fr);
-    gap: 13px;
+.history-sidebar {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.history-sidebar > header {
+    flex: none;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 4px 8px 12px;
+    color: var(--secondary-text);
+    font-size: var(--font-body);
+}
+
+.history-sidebar > header > :first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.history-sidebar > header strong {
+    color: var(--text);
+    font-weight: 600;
 }
 
 .history-list {
-    padding: 7px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: grid;
+    align-content: start;
+    gap: 4px;
+}
+
+.history-bulk {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.history-bulk .danger-fill {
+    flex: 1;
 }
 
 .history-item {
-    width: 100%;
+    min-height: 54px;
     display: grid;
-    gap: 5px;
-    padding: 10px;
+    align-content: center;
+    gap: 3px;
+    padding: 8px 12px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-row);
     background: transparent;
     color: var(--text);
     text-align: left;
+    transition: background 100ms ease;
 }
 
 .history-item.pickable {
@@ -39,67 +82,60 @@
     background: var(--control);
 }
 
-.history-item.active {
-    background: var(--accent-soft);
+.history-item[aria-current],
+.history-item:has(input:checked) {
+    background: var(--panel);
 }
 
 .history-item strong {
     overflow: hidden;
-    font-size: 12px;
+    font-size: var(--font-label);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.history-item span {
+.history-item > span:last-child {
     color: var(--secondary-text);
-    font-size: 10px;
+    font-size: var(--font-caption);
+    font-variant-numeric: tabular-nums;
+}
+
+.history-length {
+    white-space: nowrap;
 }
 
 .history-placeholder {
+    height: 100%;
     min-height: 180px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    color: var(--tertiary-text);
-    font-size: 12px;
-}
-
-.history-sidebar .history-placeholder {
-    flex-direction: column;
+    color: var(--secondary-text);
+    font-size: var(--font-body);
 }
 
 .history-detail {
+    overflow: auto;
+    padding: 0 24px 22px;
     -webkit-user-select: text;
     user-select: text;
 }
 
-.history-sidebar > header,
+/* Stays in view while a long session scrolls under it. */
 .history-detail > header {
     position: sticky;
     top: 0;
     z-index: 1;
-    min-height: 65px;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 18px;
-    padding: 15px 17px;
-    border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
-    backdrop-filter: blur(16px);
-}
-
-.history-sidebar > header {
-    padding-right: 10px;
-    color: var(--secondary-text);
-    font-size: 12px;
-}
-
-.history-sidebar > header label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    margin-bottom: 6px;
+    padding: 22px 0 14px;
+    background: var(--panel);
 }
 
 .history-detail h2,
@@ -108,13 +144,16 @@
 }
 
 .history-detail h2 {
-    font-size: 14px;
+    font-size: var(--font-title);
+    font-weight: 700;
+    line-height: 24px;
 }
 
 .history-detail header p {
     margin-top: 3px;
     color: var(--secondary-text);
-    font-size: 10px;
+    font-size: var(--font-body);
+    font-variant-numeric: tabular-nums;
 }
 
 .history-title {
@@ -122,60 +161,70 @@
     flex: 1;
 }
 
+/* The same line box as the heading it replaces, so the date under it does not move. */
 .history-title input {
     width: 100%;
-    height: 27px;
-    font-size: 14px;
+    height: 24px;
+    margin-left: -9px;
+    padding: 0 9px;
+    font-size: var(--font-title);
     font-weight: 700;
 }
 
 .history-actions {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
+    padding-top: 6px;
 }
 
 .menu-anchor {
     position: relative;
 }
 
-.popup-menu {
+.export-menu {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
     z-index: 2;
-    min-width: 168px;
+    /* Not left to shrink against the small anchor: that would size the choices' cells
+       by their own labels, not by the longest. */
+    width: max-content;
     display: grid;
-    padding: 5px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--surface-solid);
-    box-shadow: var(--shadow);
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius-panel);
+    background: var(--panel);
+    box-shadow: var(--float-shadow);
+    -webkit-user-select: none;
+    user-select: none;
 }
 
-.popup-menu button {
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text);
-    padding: 7px 10px;
-    font-size: 12px;
-    text-align: left;
+/* Under the list it opens upward, from the button's own edge. */
+.history-bulk .export-menu {
+    top: auto;
+    right: auto;
+    bottom: calc(100% + 6px);
+    left: 0;
+}
+
+.export-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    color: var(--secondary-text);
+    font-size: var(--font-body);
     white-space: nowrap;
 }
 
-.popup-menu button:hover {
-    background: var(--control-hover);
+.export-menu > .button {
+    margin-top: 2px;
 }
 
 .history-turns {
-    padding: 17px;
-}
-
-.history-turn {
-    padding: 0 0 15px;
-    margin: 0 0 15px;
-    border-bottom: 1px solid var(--border);
+    display: grid;
+    gap: 20px;
 }
 
 .history-turn small,
@@ -186,19 +235,30 @@
 }
 
 .history-turn small {
-    margin-bottom: 7px;
-    color: var(--tertiary-text);
-    font-size: 9px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: var(--secondary-text);
+    font-size: var(--font-caption);
+    font-variant-numeric: tabular-nums;
+}
+
+.history-turn small span {
+    display: flex;
+    color: var(--route);
 }
 
 .history-turn p {
     margin-bottom: 4px;
     color: var(--secondary-text);
-    font-size: 12px;
+    font-size: var(--font-label);
+    line-height: 1.5;
 }
 
 .history-turn strong {
-    font-size: 14px;
+    font-size: var(--font-reading);
+    font-weight: 700;
     line-height: 1.5;
 }
 }

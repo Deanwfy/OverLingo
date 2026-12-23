@@ -264,7 +264,10 @@ impl ControllerActor {
             self.set_overlay_visible(true, true);
         }
         self.load_capture_options();
-        crate::shell::overlay_chrome::set_overlay_settings_open(self.app.clone(), true);
+        crate::shell::overlay_chrome::set_overlay_panel(
+            self.app.clone(),
+            Some(crate::shell::overlay_chrome::Panel::Translation),
+        );
     }
 
     pub(super) fn save_config(&mut self) {

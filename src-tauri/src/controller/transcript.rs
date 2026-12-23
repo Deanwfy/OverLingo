@@ -1,7 +1,7 @@
 use super::provider::FragmentKind;
 use crate::app_config::RouteConfig;
-use chrono::{SecondsFormat, Utc};
-use serde::Serialize;
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Serialize, Serializer};
 use std::collections::VecDeque;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -18,20 +18,33 @@ pub(super) struct TranscriptTurn {
     pub(super) route_id: String,
     pub(super) original: String,
     pub(super) translation: String,
-    pub(super) timestamp: String,
     pub(super) engine: String,
     model: String,
     pub(super) source_language: String,
     pub(super) target_language: String,
+    /// When the first fragment of it arrived, and when it was whole.
+    #[serde(skip)]
+    pub(super) began: DateTime<Utc>,
+    #[serde(rename = "timestamp", serialize_with = "rfc3339_millis")]
+    pub(super) ended: DateTime<Utc>,
 }
+
+fn rfc3339_millis<S: Serializer>(time: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&time.to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+
+/// One finished side of a turn, and when its first fragment arrived.
+type Side = (String, DateTime<Utc>);
 
 #[derive(Clone)]
 pub(super) struct TurnAssembler {
     route_id: String,
     route: RouteConfig,
-    originals: VecDeque<String>,
-    translations: VecDeque<String>,
+    originals: VecDeque<Side>,
+    translations: VecDeque<Side>,
     pub(super) draft: TranscriptDraft,
+    /// When the draft's original and its translation each got their first fragment.
+    opened: [Option<DateTime<Utc>>; 2],
     flush_version: u64,
 }
 
@@ -43,6 +56,7 @@ impl TurnAssembler {
             originals: VecDeque::new(),
             translations: VecDeque::new(),
             draft: TranscriptDraft::default(),
+            opened: [None; 2],
             flush_version: 0,
         }
     }
@@ -57,6 +71,8 @@ impl TurnAssembler {
         if value.is_empty() {
             return (Vec::new(), None);
         }
+        let opened = &mut self.opened[usize::from(matches!(kind, FragmentKind::Translation))];
+        let began = *opened.get_or_insert_with(Utc::now);
         match kind {
             FragmentKind::Original => self.draft.original = value.clone(),
             FragmentKind::Translation => self.draft.translation = value.clone(),
@@ -64,13 +80,14 @@ impl TurnAssembler {
         if !final_fragment {
             return (Vec::new(), None);
         }
+        *opened = None;
         match kind {
             FragmentKind::Original => {
-                self.originals.push_back(value);
+                self.originals.push_back((value, began));
                 self.draft.original.clear();
             }
             FragmentKind::Translation => {
-                self.translations.push_back(value);
+                self.translations.push_back((value, began));
                 self.draft.translation.clear();
             }
         }
@@ -87,8 +104,8 @@ impl TurnAssembler {
     fn pair(&mut self) -> Vec<TranscriptTurn> {
         let mut outputs = Vec::new();
         while !self.originals.is_empty() && !self.translations.is_empty() {
-            let original = self.originals.pop_front().unwrap_or_default();
-            let translation = self.translations.pop_front().unwrap_or_default();
+            let (original, translation) =
+                (self.originals.pop_front(), self.translations.pop_front());
             outputs.push(self.turn(original, translation));
         }
         outputs
@@ -106,11 +123,13 @@ impl TurnAssembler {
     /// segment closes too, and later turns are labelled with `next`.
     pub(super) fn finish(&mut self, next: &RouteConfig) -> Vec<TranscriptTurn> {
         let draft = std::mem::take(&mut self.draft);
+        let [original, translation] = self.opened.map(|opened| opened.unwrap_or_else(Utc::now));
         if !draft.original.is_empty() {
-            self.originals.push_back(draft.original);
+            self.originals.push_back((draft.original, original));
         }
         if !draft.translation.is_empty() {
-            self.translations.push_back(draft.translation);
+            self.translations
+                .push_back((draft.translation, translation));
         }
         let outputs = self.flush_all();
         self.route = next.clone();
@@ -121,25 +140,36 @@ impl TurnAssembler {
         self.flush_version = self.flush_version.wrapping_add(1);
         let mut outputs = Vec::new();
         while !self.originals.is_empty() || !self.translations.is_empty() {
-            let original = self.originals.pop_front().unwrap_or_default();
-            let translation = self.translations.pop_front().unwrap_or_default();
+            let (original, translation) =
+                (self.originals.pop_front(), self.translations.pop_front());
             outputs.push(self.turn(original, translation));
         }
         self.draft = TranscriptDraft::default();
+        self.opened = [None; 2];
         outputs
     }
 
-    fn turn(&self, original: String, translation: String) -> TranscriptTurn {
+    /// Whole now; it began with whichever side was heard of first.
+    fn turn(&self, original: Option<Side>, translation: Option<Side>) -> TranscriptTurn {
+        let ended = Utc::now();
+        let began = [&original, &translation]
+            .into_iter()
+            .flatten()
+            .map(|side| side.1)
+            .min()
+            .unwrap_or(ended);
+        let text = |side: Option<Side>| side.map(|side| side.0).unwrap_or_default();
         TranscriptTurn {
             kind: "turn",
             route_id: self.route_id.clone(),
-            original,
-            translation,
-            timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            original: text(original),
+            translation: text(translation),
             engine: self.route.engine.clone(),
             model: self.route.model.clone(),
             source_language: self.route.source_language.clone(),
             target_language: self.route.target_language.clone(),
+            began,
+            ended,
         }
     }
 }
@@ -213,6 +243,20 @@ mod tests {
         turns.push(FragmentKind::Original, "a".into(), true);
         let (outputs, _) = turns.push(FragmentKind::Translation, "b".into(), true);
         assert_eq!(outputs[0].model, "next-model");
+    }
+
+    #[test]
+    fn a_turn_begins_with_its_first_fragment() {
+        let mut turns = TurnAssembler::new(SYSTEM_ROUTE, &route());
+        let before = Utc::now();
+        turns.push(FragmentKind::Original, "o".into(), false);
+        let heard = Utc::now();
+        turns.push(FragmentKind::Original, "one".into(), true);
+        turns.push(FragmentKind::Translation, "一".into(), false);
+        let (outputs, _) = turns.push(FragmentKind::Translation, "一".into(), true);
+        let turn = &outputs[0];
+        assert!(before <= turn.began && turn.began <= heard);
+        assert!(heard <= turn.ended);
     }
 
     #[test]

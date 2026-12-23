@@ -1,8 +1,11 @@
 import { Channel, invoke as invokeNative, isTauri } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 const native = isTauri();
 // The browser preview's fake backend only exists in dev builds; production builds drop it.
 const mock = !native && import.meta.env.DEV ? import('./mock/index.ts') : null;
+// `listen` hears an event whichever window it was sent to; this one only what was sent here.
+const listenHere = (event, handler) => getCurrentWebviewWindow().listen(event, handler);
 
 export async function invoke(command, args = {}) {
     return native ? invokeNative(command, args) : (await mock).invoke(command, args);
@@ -24,8 +27,14 @@ export async function sendControllerAction(request) {
         : (await mock).sendControllerAction(request);
 }
 
-export async function showSettingsWindow() {
-    if (native) await invokeNative('show_settings_window');
+// `page` names where the main window should land; without one it stays where it was.
+export async function showSettingsWindow(page = null) {
+    if (native) await invokeNative('show_settings_window', { page });
+}
+
+export async function onMainPage(handler) {
+    if (!native) return () => {};
+    return listen('main://page', event => handler(event.payload));
 }
 
 export async function onOverlayOutsideClick(handler) {
@@ -40,27 +49,46 @@ export async function onOverlayPointerHover(handler) {
         handler(true);
         return () => {};
     }
-    return listen('overlay://pointer-hover', event => handler(Boolean(event.payload)));
+    return listenHere('overlay://pointer-hover', event => handler(Boolean(event.payload)));
 }
 
-// Cursor position inside the toolbar window, null once it leaves; the toolbar never
-// holds focus, and WebKit only tracks the mouse for :hover in a focused window.
+// Cursor position inside one of the subtitle window's webviews, null once it leaves; the
+// preview reports its own pointer the same way.
 export async function onOverlayPointerAt(handler) {
-    if (!native) return () => {};
-    return listen('overlay://pointer-at', event => handler(event.payload));
+    if (native) return listenHere('overlay://pointer-at', event => handler(event.payload));
+    const moved = event => handler([event.clientX, event.clientY]);
+    const left = () => handler(null);
+    document.addEventListener('pointermove', moved);
+    document.documentElement.addEventListener('pointerleave', left);
+    return () => {
+        document.removeEventListener('pointermove', moved);
+        document.documentElement.removeEventListener('pointerleave', left);
+    };
 }
 
 export async function setOverlayInteractiveHeight(height) {
     if (native) await invokeNative('set_overlay_interactive_height', { height: Math.ceil(height) });
 }
 
-export async function setOverlaySettingsOpen(open) {
-    if (native) await invokeNative('set_overlay_settings_open', { open });
-    else await (await mock).setOverlaySettingsOpen(open);
+// One panel at a time; null closes whichever is open.
+export async function setOverlayPanel(panel) {
+    if (native) await invokeNative('set_overlay_panel', { panel });
+    else await (await mock).setOverlayPanel(panel);
 }
 
-export async function setOverlayChromeSize({ width, height, anchor }) {
-    if (native) await invokeNative('set_overlay_chrome_size', { width, height, anchor });
+// The panel window stays hidden until it hears this, so it never shows what it held before.
+export async function overlayPanelDrawn({ panel, width, height }) {
+    if (native) await invokeNative('overlay_panel_drawn', { panel, width, height });
+}
+
+// The panel window is shown transparent and only made visible once this says its
+// webview has painted the panel there.
+export async function overlayPanelPainted() {
+    if (native) await invokeNative('overlay_panel_painted');
+}
+
+export async function setOverlayChromeSize({ width, height }) {
+    if (native) await invokeNative('set_overlay_chrome_size', { width, height });
 }
 
 // Moves the subtitle window, or resizes it from a corner (`ne`, ...); the backend
@@ -69,11 +97,28 @@ export async function dragOverlay(begin, edge = null) {
     if (native) await invokeNative('drag_overlay', { begin, edge });
 }
 
-// The panel is a window of its own, so its open state is kept by the backend and
-// announced to both control windows.
-export async function onOverlaySettingsOpen(handler) {
-    if (!native) return (await mock).onOverlaySettingsOpen(handler);
-    return listen('overlay://settings-open', event => handler(Boolean(event.payload)));
+// The panels share a window of their own, so which one is open is kept by the backend
+// and announced to both control windows.
+export async function onOverlayPanel(handler) {
+    if (!native) return (await mock).onOverlayPanel(handler);
+    return listen('overlay://panel', event => handler(event.payload ?? null));
+}
+
+// A box dragged near the middle of its screen is held there, and says so for as long.
+export async function onOverlayCentred(handler) {
+    if (!native) return () => {};
+    return listen('overlay://centred', event => handler(Boolean(event.payload)));
+}
+
+// Keeps the toolbar up while it has something to say, wherever the cursor is.
+export async function setOverlayNoting(noting) {
+    if (native) await invokeNative('set_overlay_noting', { noting });
+}
+
+// A stopped session's record was written (true) or could not be (false).
+export async function onOverlayRecordClosed(handler) {
+    if (!native) return (await mock).onOverlayRecordClosed(handler);
+    return listen('overlay://record-closed', event => handler(Boolean(event.payload)));
 }
 
 // The global click monitor only sees other apps' windows; a click on the subtitles has

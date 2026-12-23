@@ -1,41 +1,48 @@
 <script lang="ts">
-    import { formatDuration } from '../app/format';
-    import type { ControllerSnapshot, OverlayAction, OverlaySettingsPatch } from '../app/types';
+    import type { ControllerSnapshot, OverlayAction, OverlayPanel, OverlaySettingsPatch } from '../app/types';
     import { t } from '../core/locale.svelte';
+    import { fade } from 'svelte/transition';
     import { dragOverlay, sendControllerAction } from '../core/runtime.js';
     import Icon from './Icon.svelte';
 
-    let { state, settingsOpen, onToggleSettings, send, update }: {
+    let { state: snapshot, openPanel, recordSaved, onTogglePanel, onDismissNote, send, update }: {
         state: ControllerSnapshot;
-        settingsOpen: boolean;
-        onToggleSettings: () => void;
+        openPanel: OverlayPanel | null;
+        // What became of the record of the session just stopped, said in the buttons'
+        // place for a moment; null the rest of the time.
+        recordSaved: boolean | null;
+        onTogglePanel: (panel: OverlayPanel) => void;
+        onDismissNote: () => void;
         send: (action: OverlayAction) => void;
         update: (patch: OverlaySettingsPatch) => void;
     } = $props();
 
-    let controlLabel = $derived(
-        state.translationState === 'paused' ? 'resume'
-            : state.translationState === 'running' ? 'pause'
-                : state.translationState === 'starting' ? 'connecting'
-                    : 'start',
-    );
+    const panels: Array<{ id: OverlayPanel; icon: string; label: string }> = [
+        { id: 'settings', icon: 'sliders', label: 'settingsPanel' },
+        { id: 'translation', icon: 'translate', label: 'translationPanel' },
+    ];
 
-    function toggleAlwaysOnTop() {
-        const enabled = !state.config.alwaysOnTop;
-        update({ alwaysOnTop: enabled });
-    }
+    // Nothing to stop: one wide start button. Otherwise stop and the main button stand
+    // where its two ends were.
+    let idle = $derived(snapshot.translationState === 'stopped' || snapshot.translationState === 'failed');
+    let mainLabel = $derived(
+        snapshot.translationState === 'paused' ? 'resume'
+            : snapshot.translationState === 'starting' ? 'connecting'
+                : 'pause',
+    );
+    let pinned = $derived(snapshot.config.alwaysOnTop);
+
+    // The split and the merge are played for a change the user watches, never for the
+    // state the toolbar is first drawn in.
+    let moved = $state(false);
+    let shape: boolean | null = null;
+    $effect.pre(() => {
+        if (shape !== null && shape !== idle) moved = true;
+        shape = idle;
+    });
 
     function controlTranslation() {
-        const command = state.translationState === 'paused'
-            ? 'resume'
-            : state.translationState === 'running'
-                ? 'pause'
-                : 'start';
-        send({ type: 'translation', command });
-    }
-
-    async function hideOverlayWindow() {
-        await sendControllerAction({ type: 'hide' });
+        send({ type: 'translation', command: snapshot.translationState === 'paused' ? 'resume' : 'pause' });
     }
 
     // Pressing between the buttons moves the subtitle window, not this one: the backend
@@ -43,7 +50,10 @@
     let dragging = false;
 
     function beginDrag(event: PointerEvent) {
-        if (event.button !== 0 || (event.target as Element).closest('button')) return;
+        const target = event.target as Element;
+        // The cursor is where stop was pressed, so the note only goes away under a click.
+        if (target.closest('.record-note')) return onDismissNote();
+        if (event.button !== 0 || target.closest('button')) return;
         event.preventDefault();
         (event.currentTarget as Element).setPointerCapture(event.pointerId);
         dragging = true;
@@ -66,46 +76,72 @@
     onpointercancel={endDrag}
 >
     <nav aria-label={t('overlayControls')}>
-        <button
-            class="translation-control"
-            class:running={state.translationState === 'running'}
-            disabled={state.translationState === 'starting'}
-            title={t(controlLabel)}
-            onclick={controlTranslation}
-        >
-            <Icon name={controlLabel === 'resume' || controlLabel === 'pause' ? controlLabel : 'play'} size={14} />
-            <span>{t(controlLabel)}</span>
-            {#if state.translationState !== 'stopped' && state.translationState !== 'failed'}
-                <time>{formatDuration(state.elapsedSeconds)}</time>
-            {/if}
-        </button>
-        {#if ['running', 'paused', 'starting'].includes(state.translationState)}
+        {#each panels as panel}
             <button
-                class="stop-translation"
-                title={t('end')}
-                aria-label={t('end')}
-                onclick={() => send({ type: 'translation', command: 'stop' })}
-            ><Icon name="stop" size={13} /></button>
-        {/if}
+                title={t(panel.label)}
+                aria-label={t(panel.label)}
+                aria-expanded={openPanel === panel.id}
+                onclick={() => onTogglePanel(panel.id)}
+            ><Icon name={panel.icon} size={16} /></button>
+        {/each}
+        <span class="gap"></span>
+        <span class="translation-switch" class:idle class:moved class:paused={snapshot.translationState === 'paused'}>
+            <!-- The fill is drawn apart from the buttons so it can part in two and join again. -->
+            <span class="fill" aria-hidden="true">
+                <span class="neck"><i class="bridge"></i><i class="bite top"></i><i class="bite bottom"></i></span>
+                <i class="blob left"></i>
+                <i class="blob right"></i>
+            </span>
+            {#if idle}
+                <button
+                    class="start"
+                    title={t('start')}
+                    aria-label={t('start')}
+                    onclick={() => send({ type: 'translation', command: 'start' })}
+                ><span class="glyph"><Icon name="play" size={15} /></span></button>
+            {:else}
+                <button
+                    class="stop"
+                    title={t('end')}
+                    aria-label={t('end')}
+                    onclick={() => send({ type: 'translation', command: 'stop' })}
+                ><span class="glyph"><Icon name="stop" size={15} /></span></button>
+                <button
+                    class="main"
+                    disabled={snapshot.translationState === 'starting'}
+                    title={t(mainLabel)}
+                    aria-label={t(mainLabel)}
+                    onclick={controlTranslation}
+                >
+                    <!-- The wrapper outlives what it holds, so the entrance plays once per start. -->
+                    <span class="glyph">
+                        {#if snapshot.translationState === 'starting'}
+                            <span class="glyph spinning"><Icon name="spinner" size={15} /></span>
+                        {:else}
+                            <Icon name={snapshot.translationState === 'paused' ? 'play' : 'pause'} size={15} />
+                        {/if}
+                    </span>
+                </button>
+            {/if}
+        </span>
+        <span class="gap"></span>
         <button
-            class:active={state.config.alwaysOnTop}
-            title={t(state.config.alwaysOnTop ? 'unpinOverlay' : 'pinOverlay')}
-            aria-label={t(state.config.alwaysOnTop ? 'unpinOverlay' : 'pinOverlay')}
-            aria-pressed={state.config.alwaysOnTop}
-            onclick={toggleAlwaysOnTop}
-        ><Icon name="pin" size={15} /></button>
+            class="pin"
+            title={t(pinned ? 'unpinOverlay' : 'pinOverlay')}
+            aria-label={t(pinned ? 'unpinOverlay' : 'pinOverlay')}
+            aria-pressed={pinned}
+            onclick={() => update({ alwaysOnTop: !pinned })}
+        ><Icon name={pinned ? 'pinned' : 'pin'} size={16} /></button>
         <button
-            class:active={settingsOpen}
-            title={t('overlaySettings')}
-            aria-label={t('overlaySettings')}
-            aria-expanded={settingsOpen}
-            onclick={onToggleSettings}
-        ><Icon name="settings" size={15} /></button>
-        <button
-            class="close-overlay"
             title={t('hideOverlay')}
             aria-label={t('hideOverlay')}
-            onclick={() => void hideOverlayWindow()}
-        ><Icon name="close" size={15} /></button>
+            onclick={() => void sendControllerAction({ type: 'hide' })}
+        ><Icon name="minimise" size={16} /></button>
     </nav>
+    {#if recordSaved !== null}
+        <p class="record-note" class:ticked={recordSaved} class:failed={!recordSaved} role="status" transition:fade={{ duration: 140 }}>
+            <Icon name={recordSaved ? 'check' : 'alert'} size={16} />
+            <span>{t(recordSaved ? 'recordSaved' : 'recordSaveFailed')}</span>
+        </p>
+    {/if}
 </header>

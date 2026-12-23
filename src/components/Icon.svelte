@@ -28,21 +28,29 @@
     {:else if name === 'overlay'}
         <rect x="3" y="4" width="18" height="14" rx="2"></rect>
         <path d="M7 9h10M7 13h7M9 21h6M12 18v3"></path>
-    {:else if name === 'home'}
-        <path d="m4 11 8-7 8 7"></path>
-        <path d="M6.5 9.5V20h11V9.5M10 20v-6h4v6"></path>
     {:else if name === 'pin'}
         <path d="M8 3h8M9 3v6l-3 6h12l-3-6V3M12 15v6"></path>
+    {:else if name === 'pinned'}
+        <path fill="currentColor" d="M8 3h8M9 3v6l-3 6h12l-3-6V3M12 15v6"></path>
+    {:else if name === 'translate'}
+        <path d="M3 6h9M7.5 4v2M10.5 6c-.7 3.2-3 5.8-6.5 7.2M6 9.5c1 1.9 2.7 3.2 4.8 3.8M12.5 20l4-9 4 9M14 17h5"></path>
+    {:else if name === 'sliders'}
+        <path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path>
+        <circle cx="15" cy="8" r="2"></circle>
+        <circle cx="9" cy="16" r="2"></circle>
+    {:else if name === 'minimise'}
+        <path d="M7 12h10"></path>
+    {:else if name === 'alert'}
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M12 7.5v5.5M12 16.4v.2"></path>
+    {:else if name === 'spinner'}
+        <path d="M12 4a8 8 0 1 0 8 8"></path>
     {:else if name === 'retry'}
         <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"></path>
-    {:else if name === 'github'}
-        <path
-            fill="currentColor"
-            stroke="none"
-            d="M12 2.2a9.8 9.8 0 0 0-3.1 19.1c.49.09.67-.21.67-.47l-.01-1.85c-2.73.59-3.3-1.16-3.3-1.16-.45-1.13-1.1-1.43-1.1-1.43-.9-.61.07-.6.07-.6 1 .07 1.52 1.02 1.52 1.02.88 1.51 2.31 1.07 2.88.82.09-.64.35-1.07.63-1.32-2.18-.25-4.47-1.09-4.47-4.84 0-1.07.38-1.94 1.01-2.63-.1-.25-.44-1.25.1-2.6 0 0 .83-.27 2.71 1a9.4 9.4 0 0 1 4.94 0c1.87-1.27 2.7-1 2.7-1 .54 1.35.2 2.35.1 2.6.63.69 1.01 1.56 1.01 2.63 0 3.76-2.29 4.59-4.48 4.83.36.31.67.91.67 1.84l-.01 2.73c0 .26.18.57.68.47A9.8 9.8 0 0 0 12 2.2Z"
-        ></path>
     {:else if name === 'external'}
-        <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+        <path d="M7 17 17 7M9 7h8v8"></path>
+    {:else if name === 'chevron'}
+        <path d="m9 6 6 6-6 6"></path>
     {:else if name === 'swap'}
         <path d="M7 7h11l-3-3M17 17H6l3 3"></path>
     {:else if name === 'trash'}
@@ -64,8 +72,6 @@
         <path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"></path>
     {:else if name === 'check'}
         <path d="m6 12 4 4 8-9"></path>
-    {:else if name === 'close'}
-        <path d="m7 7 10 10M17 7 7 17"></path>
     {:else if name === 'history'}
         <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6"></path>
         <path d="M12 8v4l3 2"></path>

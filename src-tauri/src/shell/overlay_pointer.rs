@@ -1,4 +1,5 @@
 use super::overlay_chrome::{self, bounds, ChromeFrames, OVERLAY_LABEL};
+use super::overlay_drag;
 use crate::geometry::Rect;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -9,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 /// cursor is watched from outside instead: macOS reports every move through an event
 /// monitor, Windows through a low-level mouse hook.
 const HOVER_EVENT: &str = "overlay://pointer-hover";
-/// WKWebView only tracks the mouse in the key window, and the toolbar never takes key,
-/// so it is told where the cursor is and draws its own hover state.
+/// WKWebView only tracks the mouse in the key window, and none of these windows is shown
+/// taking key, so each is told where the cursor is and draws its own hover state.
 const POINTER_EVENT: &str = "overlay://pointer-at";
 /// Slack around each window so crossing the gap between them does not blink the
 /// controls, in CSS pixels.
@@ -23,7 +24,11 @@ static VISIBLE: AtomicBool = AtomicBool::new(false);
 static HOVERING: AtomicBool = AtomicBool::new(false);
 static PASSING_THROUGH: AtomicBool = AtomicBool::new(false);
 static CLICK_THROUGH: AtomicBool = AtomicBool::new(false);
-static POINTER_IN_TOOLBAR: AtomicBool = AtomicBool::new(false);
+/// Whether the cursor was last over each window `update_at` reports it to.
+static POINTED: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
+/// The toolbar is saying something (what became of a stopped session's record) and
+/// stays up until it has, wherever the cursor is.
+static NOTING: AtomicBool = AtomicBool::new(false);
 /// Height of a strip below the box's top that stays clickable while clicks pass through,
 /// in CSS pixels: a failure notice with buttons in it.
 static INTERACTIVE_HEIGHT: AtomicU32 = AtomicU32::new(0);
@@ -40,6 +45,12 @@ static CHROME_OFFSETS: Mutex<ChromeFrames> = Mutex::new(ChromeFrames {
 #[tauri::command]
 pub fn set_overlay_interactive_height(height: u32) {
     INTERACTIVE_HEIGHT.store(height, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn set_overlay_noting(app: AppHandle, noting: bool) {
+    NOTING.store(noting, Ordering::Relaxed);
+    update(&app);
 }
 
 pub fn apply(app: &AppHandle, visible: bool, click_through: bool) {
@@ -113,8 +124,8 @@ pub fn update_at(app: &AppHandle, x: f64, y: f64) {
     if !VISIBLE.load(Ordering::SeqCst) {
         return;
     }
-    if overlay_chrome::dragging() {
-        overlay_chrome::drag_to(app, x, y);
+    if overlay_drag::dragging() {
+        overlay_drag::drag_to(app, x, y);
         return;
     }
     let (Some(window), Some(overlay)) = (
@@ -126,38 +137,64 @@ pub fn update_at(app: &AppHandle, x: f64, y: f64) {
     let scale = overlay_chrome::screen_scale(&overlay);
     let slack = HOVER_SLACK * scale;
     let chrome = chrome_frames(window);
-    let near = |rect: Option<Rect>| rect.is_some_and(|rect| rect.inset(-slack).contains(x, y));
-    let hovering = overlay_chrome::panel_open()
-        || window.inset(-slack).contains(x, y)
+    // The controls come up when the cursor enters the box itself, not the place where
+    // they would be; once up, they and the slack between the windows keep them there.
+    let shown = HOVERING.load(Ordering::Relaxed);
+    let reach = if shown { slack } else { 0.0 };
+    let near =
+        |rect: Option<Rect>| shown && rect.is_some_and(|rect| rect.inset(-slack).contains(x, y));
+    let hovering = NOTING.load(Ordering::Relaxed)
+        || overlay_chrome::panel_open()
+        || window.inset(-reach).contains(x, y)
         || near(chrome.toolbar)
         || near(chrome.panel);
     set_hovering(app, hovering);
-    let in_toolbar = chrome.toolbar.filter(|toolbar| toolbar.contains(x, y));
-    if let Some(toolbar) = in_toolbar {
-        // Handed back in the toolbar webview's own CSS pixels.
-        let toolbar_scale = app
-            .get_webview_window(overlay_chrome::TOOLBAR_LABEL)
-            .map_or(1.0, |window| overlay_chrome::screen_scale(&window));
-        let _ = app.emit_to(
-            overlay_chrome::TOOLBAR_LABEL,
-            POINTER_EVENT,
-            Some((
-                (x - toolbar.x) / toolbar_scale,
-                (y - toolbar.y) / toolbar_scale,
-            )),
-        );
-    } else if POINTER_IN_TOOLBAR.load(Ordering::Relaxed) {
-        let _ = app.emit_to(
-            overlay_chrome::TOOLBAR_LABEL,
-            POINTER_EVENT,
-            None::<(f64, f64)>,
+    let strip = f64::from(INTERACTIVE_HEIGHT.load(Ordering::Relaxed)) * scale;
+    let panel = chrome.panel.filter(|_| overlay_chrome::panel_open());
+    // Of the box only the strip has anything to press.
+    let notice = (strip > 0.0).then_some(Rect {
+        height: strip,
+        ..window
+    });
+    let toolbar = chrome.toolbar.filter(|_| hovering);
+    let windows = [
+        (overlay_chrome::TOOLBAR_LABEL, toolbar),
+        (overlay_chrome::PANEL_LABEL, panel),
+        (OVERLAY_LABEL, notice),
+    ];
+    for ((label, frame), pointed) in windows.into_iter().zip(&POINTED) {
+        point_at(
+            app,
+            label,
+            frame.filter(|frame| frame.contains(x, y)),
+            (x, y),
+            pointed,
         );
     }
-    POINTER_IN_TOOLBAR.store(in_toolbar.is_some(), Ordering::Relaxed);
-    let strip = f64::from(INTERACTIVE_HEIGHT.load(Ordering::Relaxed)) * scale;
     let passing_through =
         CLICK_THROUGH.load(Ordering::Relaxed) && !reachable(window, x, y, strip, EDGE * scale);
     set_passing_through(&overlay, passing_through);
+}
+
+/// Tells a window where the cursor is over it, in its webview's own CSS pixels, and once
+/// more when the cursor has left.
+fn point_at(
+    app: &AppHandle,
+    label: &str,
+    under: Option<Rect>,
+    (x, y): (f64, f64),
+    pointed: &AtomicBool,
+) {
+    if let Some(frame) = under {
+        let scale = app
+            .get_webview_window(label)
+            .map_or(1.0, |window| overlay_chrome::screen_scale(&window));
+        let point = ((x - frame.x) / scale, (y - frame.y) / scale);
+        let _ = app.emit_to(label, POINTER_EVENT, Some(point));
+    } else if pointed.load(Ordering::Relaxed) {
+        let _ = app.emit_to(label, POINTER_EVENT, None::<(f64, f64)>);
+    }
+    pointed.store(under.is_some(), Ordering::Relaxed);
 }
 
 /// While clicks pass through, the edges of the box and the notice strip below its top
@@ -196,8 +233,8 @@ fn set_passing_through(overlay: &WebviewWindow, passing_through: bool) {
 }
 
 /// Global monitors only see events bound for other apps, which is exactly where the
-/// cursor is while clicks pass through; the local one covers our own windows. Presses
-/// only matter elsewhere, so they get a global monitor alone.
+/// cursor is while clicks pass through; the local ones cover our own windows, the main
+/// window among them: a press there closes the panel like one anywhere else.
 #[cfg(target_os = "macos")]
 pub fn watch_cursor(app: &AppHandle) {
     use block2::RcBlock;
@@ -232,15 +269,27 @@ pub fn watch_cursor(app: &AppHandle) {
         report();
         event.as_ptr()
     });
-    let global_presses = {
+    let press = {
         let app = app.clone();
-        RcBlock::new(move |_event: NonNull<NSEvent>| {
+        move || {
             if let Some((x, y)) = cursor() {
                 press_at(&app, x, y);
             }
-        })
+        }
     };
+    let global_presses = {
+        let press = press.clone();
+        RcBlock::new(move |_event: NonNull<NSEvent>| press())
+    };
+    let local_presses = RcBlock::new(move |event: NonNull<NSEvent>| {
+        press();
+        event.as_ptr()
+    });
     unsafe {
+        std::mem::forget(NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            presses,
+            &local_presses,
+        ));
         std::mem::forget(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
             moves,
             &global_moves,
@@ -256,9 +305,9 @@ pub fn watch_cursor(app: &AppHandle) {
     }
 }
 
-/// A press anywhere but on the controls closes the settings panel, like a popover. The
-/// Windows hook sees presses on our own windows too, hence the check against the
-/// frames; a press on the subtitle box is reported by its webview on both platforms.
+/// A press anywhere but on the controls closes the open panel, like a popover. Presses
+/// on our own windows are seen too, hence the check against the frames; a press on the
+/// subtitle box is also reported by its webview on both platforms.
 fn press_at(app: &AppHandle, x: f64, y: f64) {
     if !overlay_chrome::panel_open() {
         return;
