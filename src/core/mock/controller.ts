@@ -137,7 +137,7 @@ export async function sendControllerAction(request: ControllerAction) {
             download(state.assets[request.engine], request.language, assetsChanged);
             return;
         case 'toggleTranslation':
-            setTranslation(['starting', 'running', 'paused'].includes(state.translationState) ? 'stop' : 'start');
+            setTranslation(state.translationState === 'stopped' ? 'start' : 'stop');
             return;
         case 'translation':
             setTranslation(request.command);
@@ -246,6 +246,11 @@ function setTranslation(command: Command) {
     }
     if (command === 'resume') {
         state.translationState = 'running';
+        for (const route of Object.values(state.routes)) {
+            if (route.state !== 'failed') continue;
+            route.state = 'live';
+            route.error = noFailure();
+        }
     } else if (command === 'start') {
         const lacking = ROUTE_IDS.find(routeId => state.routes[routeId].needs.length);
         if (lacking) {
@@ -267,6 +272,13 @@ function setTranslation(command: Command) {
                     code: null,
                     message: 'Arrearage: Access denied, please make sure your account is in good standing.',
                 };
+                // Like the app: the session fails once no route in use is left standing.
+                const standing = Object.values(state.routes)
+                    .some(route => route.config.enabled && route.state !== 'failed');
+                if (!standing) {
+                    state.translationState = 'failed';
+                    haltDemo();
+                }
             }
             broadcast();
         }, 180));

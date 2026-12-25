@@ -116,7 +116,7 @@ impl ControllerActor {
             ProviderEvent::Error(_) | ProviderEvent::Closed(_) => {
                 let session = self.draining.swap_remove(index);
                 self.settle(session);
-                if self.draining.is_empty() && self.translation_state == TranslationState::Stopped {
+                if self.draining.is_empty() && !self.translation_state.is_open() {
                     self.close_record();
                 }
             }
@@ -664,7 +664,7 @@ impl ControllerActor {
     fn record_turns(&mut self, route_id: &str, outputs: Vec<TranscriptTurn>) {
         // A stopped session's subtitles are already cleared; its late turns go to the record
         // alone.
-        let visible = self.translation_state != TranslationState::Stopped;
+        let visible = self.translation_state.is_open();
         for turn in outputs {
             if visible {
                 self.turns

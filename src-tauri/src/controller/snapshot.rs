@@ -1,7 +1,7 @@
 use super::model::{
     CaptureCapabilities, CaptureSnapshot, ControllerSnapshot, RouteSnapshot, StartBlock,
 };
-use super::state::{RouteState, TranslationState};
+use super::state::RouteState;
 use super::transcript::TranscriptDraft;
 use super::{ControllerActor, ROUTE_IDS};
 use crate::credentials::{CredentialState, CredentialStore};
@@ -35,7 +35,7 @@ impl ControllerActor {
             &self.app,
             crate::shell::TrayPresentation {
                 locale: snapshot.locale.clone(),
-                translation_active: self.translation_state.is_active(),
+                translation_open: self.translation_state.is_open(),
                 translation_running: self.translation_state.is_translating(),
                 overlay_visible: snapshot.overlay_visible,
             },
@@ -95,7 +95,7 @@ impl ControllerActor {
         if let Some(route) = self.routes.get(route_id) {
             return route.assembler.draft.clone();
         }
-        if self.translation_state == TranslationState::Stopped {
+        if !self.translation_state.is_open() {
             return TranscriptDraft::default();
         }
         self.draining

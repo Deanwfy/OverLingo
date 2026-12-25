@@ -40,8 +40,8 @@ pub struct TrayItems {
 
 pub struct TrayPresentation {
     pub locale: String,
-    /// A session exists, paused or not: what the menu offers to end.
-    pub translation_active: bool,
+    /// A session exists, paused or failed or not: what the menu offers to end.
+    pub translation_open: bool,
     /// Audio is actually being translated: what the icon reports.
     pub translation_running: bool,
     pub overlay_visible: bool,
@@ -212,7 +212,7 @@ fn apply_tray(
     items.open.set_text(labels.open).map_err(error_text)?;
     items
         .translation
-        .set_text(if presentation.translation_active {
+        .set_text(if presentation.translation_open {
             labels.end
         } else {
             labels.start

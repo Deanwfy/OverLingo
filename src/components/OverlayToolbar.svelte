@@ -24,9 +24,12 @@
 
     // Nothing to stop: one wide start button. Otherwise stop and the main button stand
     // where its two ends were.
-    let idle = $derived(snapshot.translationState === 'stopped' || snapshot.translationState === 'failed');
+    let idle = $derived(snapshot.translationState === 'stopped');
+    // A session that failed is held like a paused one: its subtitles and record are still
+    // there, and resuming tries its routes again.
+    let held = $derived(snapshot.translationState === 'paused' || snapshot.translationState === 'failed');
     let mainLabel = $derived(
-        snapshot.translationState === 'paused' ? 'resume'
+        held ? 'resume'
             : snapshot.translationState === 'starting' ? 'connecting'
                 : 'pause',
     );
@@ -42,7 +45,7 @@
     });
 
     function controlTranslation() {
-        send({ type: 'translation', command: snapshot.translationState === 'paused' ? 'resume' : 'pause' });
+        send({ type: 'translation', command: held ? 'resume' : 'pause' });
     }
 
     // Pressing between the buttons moves the subtitle window, not this one: the backend
@@ -85,7 +88,7 @@
             ><Icon name={panel.icon} size={16} /></button>
         {/each}
         <span class="gap"></span>
-        <span class="translation-switch" class:idle class:moved class:paused={snapshot.translationState === 'paused'}>
+        <span class="translation-switch" class:idle class:moved class:paused={held}>
             <!-- The fill is drawn apart from the buttons so it can part in two and join again. -->
             <span class="fill" aria-hidden="true">
                 <span class="neck"><i class="bridge"></i><i class="bite top"></i><i class="bite bottom"></i></span>
@@ -118,7 +121,7 @@
                         {#if snapshot.translationState === 'starting'}
                             <span class="glyph spinning"><Icon name="spinner" size={15} /></span>
                         {:else}
-                            <Icon name={snapshot.translationState === 'paused' ? 'play' : 'pause'} size={15} />
+                            <Icon name={held ? 'play' : 'pause'} size={15} />
                         {/if}
                     </span>
                 </button>

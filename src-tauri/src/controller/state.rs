@@ -16,6 +16,12 @@ impl TranslationState {
         matches!(self, Self::Starting | Self::Running | Self::Paused)
     }
 
+    /// A session there is something to stop: one that failed still holds its subtitles
+    /// and its record, and comes back like a paused one.
+    pub(super) fn is_open(self) -> bool {
+        self != Self::Stopped
+    }
+
     /// Whether audio is being translated right now. Narrower than [`is_active`]: a paused
     /// session is still a session, but nothing is being captured or billed.
     pub(super) fn is_translating(self) -> bool {
@@ -81,6 +87,13 @@ mod tests {
             TranslationState::Running.aggregated(&[RouteState::Failed, RouteState::Stopped]),
             TranslationState::Running
         );
+    }
+
+    #[test]
+    fn a_failed_session_is_there_to_stop_but_locks_nothing() {
+        assert!(TranslationState::Failed.is_open());
+        assert!(!TranslationState::Failed.is_active());
+        assert!(!TranslationState::Stopped.is_open());
     }
 
     #[test]

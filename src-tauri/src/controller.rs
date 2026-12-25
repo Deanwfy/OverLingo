@@ -369,7 +369,7 @@ impl ControllerActor {
                 TranslationCommand::Resume => self.resume_translation(),
             },
             ControllerRequest::ToggleTranslation => {
-                if self.translation_state.is_active() {
+                if self.translation_state.is_open() {
                     self.stop_translation();
                 } else {
                     self.start_translation();
@@ -474,7 +474,7 @@ impl ControllerActor {
     }
 
     fn stop_translation(&mut self) {
-        if self.translation_state == TranslationState::Stopped && self.routes.is_empty() {
+        if !self.translation_state.is_open() && self.routes.is_empty() {
             return;
         }
         self.stop_routes();
@@ -530,11 +530,20 @@ impl ControllerActor {
     }
 
     fn resume_translation(&mut self) {
-        if self.translation_state != TranslationState::Paused {
-            return;
+        match self.translation_state {
+            TranslationState::Paused => {
+                self.translation_state = TranslationState::Starting;
+                self.open_enabled_routes();
+            }
+            // Every route gave up: each is tried again, as by its own retry.
+            TranslationState::Failed => {
+                for route_id in ROUTE_IDS {
+                    self.retry_route(route_id);
+                }
+                self.sync_translation_state();
+            }
+            _ => return,
         }
-        self.translation_state = TranslationState::Starting;
-        self.open_enabled_routes();
         self.publish();
     }
 
