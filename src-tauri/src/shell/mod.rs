@@ -4,6 +4,7 @@ pub mod overlay_chrome;
 pub mod overlay_drag;
 pub mod overlay_frame;
 pub mod overlay_pointer;
+pub mod page_menu;
 mod tray_icon;
 mod tray_labels;
 pub mod windowing;
