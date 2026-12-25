@@ -2,15 +2,44 @@
     import { untrack } from 'svelte';
     import type { AppState } from '../app/state.svelte';
     import type { ConnectionVerdict } from '../app/types';
-    import { docsUrl, keyPlaceholder, providers } from '../core/translators.js';
+    import { docsUrl, engine, keyPlaceholder, providers } from '../core/translators.js';
     import { openExternal } from '../core/runtime.js';
     import Icon from './Icon.svelte';
+    import LanguagePacks from './LanguagePacks.svelte';
     import ProviderMark from './ProviderMark.svelte';
     import SavedField from './SavedField.svelte';
 
     let { state: app }: { state: AppState } = $props();
-    const providerOptions: string[] = providers();
-    let selectedProvider = $state(providerOptions[0]);
+    // An on-device service is listed only where it can run, which the backend says by
+    // reporting on its assets, and the engine by what it finds.
+    const runs = (id: string) => app.assets[id] && app.assets[id].status?.available !== false;
+    const groups = $derived([
+        { title: 'onDevice', providers: (providers('device') as string[]).filter(runs) },
+        { title: 'cloud', providers: providers('cloud') as string[] },
+    ].filter(group => group.providers.length));
+    const firstKeyed: string = providers('cloud')[0];
+    let selectedProvider = $state(untrack(() => groups[0].providers[0]));
+    const keyed = $derived(engine(selectedProvider)?.key ?? true);
+
+    // Sent here for an engine's language packs: its page is shown. Only when asked, so
+    // a service chosen since is not taken away by the next report on the assets.
+    $effect(() => {
+        const wanted = app.packsWanted?.engine;
+        if (wanted && untrack(() => groups).some(group => group.providers.includes(wanted))) {
+            selectedProvider = wanted;
+        }
+    });
+    $effect(() => () => {
+        app.packsWanted = null;
+    });
+
+    // What is installed can change behind the app, in System Settings for one.
+    $effect(() => {
+        const refresh = () => app.refreshAssets();
+        refresh();
+        window.addEventListener('focus', refresh);
+        return () => window.removeEventListener('focus', refresh);
+    });
 
     const keyLabel = $derived(`${app.text(selectedProvider)} API Key`);
     // Opened with nothing able to translate, the page is waiting for a key: the cursor
@@ -62,23 +91,25 @@
 
 <div class="page services-view">
     <h1 class="visually-hidden">{app.text('services')}</h1>
-    <aside class="service-list">
-        <h2 class="group-title">{app.text('cloud')}</h2>
-        <nav aria-label={app.text('serviceList')}>
-            {#each providerOptions as provider}
-                <button
-                    aria-current={selectedProvider === provider ? 'page' : undefined}
-                    onclick={() => selectedProvider = provider}
-                >
-                    <ProviderMark {provider} />
-                    <span>
-                        <strong>{app.text(provider)}</strong>
-                        {#if app.readyEngines[provider]}<small>{app.text('ready')}</small>{/if}
-                    </span>
-                </button>
-            {/each}
-        </nav>
-    </aside>
+    <nav class="service-list" aria-label={app.text('serviceList')}>
+        {#each groups as group}
+            <h2 class="group-title">{app.text(group.title)}</h2>
+            <div>
+                {#each group.providers as provider}
+                    <button
+                        aria-current={selectedProvider === provider ? 'page' : undefined}
+                        onclick={() => selectedProvider = provider}
+                    >
+                        <ProviderMark {provider} />
+                        <span>
+                            <strong>{app.text(provider)}</strong>
+                            {#if app.readyEngines[provider]}<small>{app.text('ready')}</small>{/if}
+                        </span>
+                    </button>
+                {/each}
+            </div>
+        {/each}
+    </nav>
 
     <section class="panel service-detail">
         <header class="service-heading">
@@ -86,7 +117,7 @@
             <div>
                 <div class="service-title">
                     <h2>{app.text(selectedProvider)}</h2>
-                    <span class="tag">{app.text('cloud')}</span>
+                    <span class="tag">{app.text(engine(selectedProvider)?.runs === 'device' ? 'onDevice' : 'cloud')}</span>
                 </div>
                 <p>{app.text(`${selectedProvider}Description`)}</p>
             </div>
@@ -110,6 +141,10 @@
             {/if}
         </header>
 
+        {#if app.assets[selectedProvider]}
+            <LanguagePacks state={app} engine={selectedProvider} />
+        {/if}
+        {#if keyed}
         <h3 class="group-title">{app.text('connection')}</h3>
         <div class="rows">
             {#if selectedProvider === 'qwen'}
@@ -148,7 +183,7 @@
                         saved={app.credentials[selectedProvider] ?? ''}
                         secret
                         primary
-                        focused={awaitingKey && selectedProvider === providerOptions[0]}
+                        focused={awaitingKey && selectedProvider === firstKeyed}
                         placeholder={keyPlaceholder(selectedProvider)}
                         label={keyLabel}
                         disabled={app.translationActive}
@@ -164,5 +199,6 @@
             {@render docLink('apiKey', 'getApiKey')}
             {@render docLink('languages', 'supportedLanguages')}
         </div>
+        {/if}
     </section>
 </div>

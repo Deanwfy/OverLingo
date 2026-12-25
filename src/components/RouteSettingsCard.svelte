@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { whole } from '../app/packs';
     import {
         routeIcon,
         type ControllerSnapshot,
@@ -7,16 +8,18 @@
         type RouteId,
     } from '../app/types';
     import { t } from '../core/locale.svelte';
-    import { LANGUAGES, languageName } from '../core/languages.js';
+    import { LANGUAGES, languageList, languageName } from '../core/languages.js';
     import { accepts, supportsPair, translator, translators } from '../core/translators.js';
     import Icon from './Icon.svelte';
 
-    let { routeId, state, send, starting, enabledCount }: {
+    let { routeId, state, send, starting, enabledCount, onPacks }: {
         routeId: RouteId;
         state: ControllerSnapshot;
         send: (action: OverlayAction) => void;
         starting: boolean;
         enabledCount: number;
+        /** To the services page, for an engine's language packs and the ones wanted. */
+        onPacks: (engine: string, languages: string[]) => void;
     } = $props();
 
     let route = $derived(state.routes[routeId].config);
@@ -26,11 +29,10 @@
     let ready = $derived(
         translators().filter(entry => state.readyEngines[entry.provider]),
     );
+    let engineId = $derived(translator(route.model)?.provider ?? '');
     // A translator that stopped being ready behind the app's back (a key that went missing,
     // an unreadable keychain) is shown as none yet; the stored choice comes back with it.
-    let selectedModel = $derived(
-        state.readyEngines[translator(route.model)?.provider ?? ''] ? route.model : '',
-    );
+    let selectedModel = $derived(state.readyEngines[engineId] ? route.model : '');
 
     // What a refused start points at in this card.
     let blockedBy = $derived(
@@ -39,8 +41,18 @@
             : null,
     );
 
+    // Where the translator downloads its languages: what it has, and what this route lacks.
+    // Downloading is the services page's; the card only uses what is there.
+    let packs = $derived(state.assets[engineId]?.status);
+    let lacking = $derived(state.routes[routeId].needs);
+    // The option that leads to the rest of the languages, not a language itself.
+    const MORE = '+';
+
     // The end the translator cannot take; both when each is fine and it is the pair.
     function languageBlocked(field: 'source' | 'target') {
+        if (blockedBy === 'languagePackMissing') {
+            return lacking.includes(route[`${field}Language`]);
+        }
         if (blockedBy !== 'invalidLanguagePair' && blockedBy !== 'unsupportedLanguage') return false;
         const taken = (end: 'source' | 'target') => accepts(route.model, end, route[`${end}Language`]);
         return !taken(field) || taken(field === 'source' ? 'target' : 'source');
@@ -77,15 +89,18 @@
     // translator picker, which is never restricted — switch first, then fix the language.
     function languageOptions(route: RouteConfig, field: 'source' | 'target') {
         const current = field === 'source' ? route.sourceLanguage : route.targetLanguage;
+        // Where the translator downloads its languages, only those all there are offered.
+        const there = (code: string) => !packs || whole(packs, code);
         return LANGUAGES
             .map(code => ({ code, accepted: accepts(route.model, field, code) }))
-            .filter(({ code, accepted }) => accepted || code === current)
-            .map(({ code, accepted }) => ({
-                code,
-                name: languageName(code, state.locale)
-                    + (accepted ? '' : ` · ${t('unsupportedByModel')}`),
-            }))
-            .sort((left, right) => left.name.localeCompare(right.name, state.locale));
+            .filter(({ code, accepted }) => (accepted && there(code)) || code === current)
+            .map(({ code, accepted }) => ({ code, accepted, name: languageName(code, state.locale) }))
+            .sort((left, right) => left.name.localeCompare(right.name, state.locale))
+            .map(({ code, accepted, name }) => !accepted
+                ? { code, name: `${name} · ${t('unsupportedByModel')}` }
+                : there(code)
+                    ? { code, name }
+                    : { code, name: `${name} · ${t('notDownloaded')}` });
     }
 
     function patchRoute(patch: Partial<RouteConfig>) {
@@ -98,8 +113,14 @@
         send({ type: 'route', routeId, enabled: !enabled });
     }
 
-    function updateLanguage(field: 'sourceLanguage' | 'targetLanguage', value: string) {
+    function updateLanguage(field: 'sourceLanguage' | 'targetLanguage', select: HTMLSelectElement) {
         const route = state.routes[routeId].config;
+        const value = select.value;
+        if (value === MORE) {
+            select.value = route[field];
+            onPacks(engineId, []);
+            return;
+        }
         const other = field === 'sourceLanguage' ? 'targetLanguage' : 'sourceLanguage';
         patchRoute(
             value === route[other] ? { [field]: value, [other]: route[field] } : { [field]: value },
@@ -186,6 +207,13 @@
         </label>
     {/if}
 
+    {#snippet morePacks()}
+        {#if packs}
+            <hr />
+            <option value={MORE}>{t('moreLanguages')}</option>
+        {/if}
+    {/snippet}
+
     <div class="language-pair">
         <label class="field">
             <span>{t('sourceLanguage')}</span>
@@ -193,11 +221,12 @@
                 value={route.sourceLanguage}
                 aria-invalid={languageBlocked('source') || undefined}
                 disabled={!route.enabled || starting}
-                onchange={(event) => updateLanguage('sourceLanguage', event.currentTarget.value)}
+                onchange={(event) => updateLanguage('sourceLanguage', event.currentTarget)}
             >
                 {#each languageOptions(route, 'source') as language}
                     <option value={language.code}>{language.name}</option>
                 {/each}
+                {@render morePacks()}
             </select>
         </label>
         <button
@@ -213,14 +242,24 @@
                 value={route.targetLanguage}
                 aria-invalid={languageBlocked('target') || undefined}
                 disabled={!route.enabled || starting}
-                onchange={(event) => updateLanguage('targetLanguage', event.currentTarget.value)}
+                onchange={(event) => updateLanguage('targetLanguage', event.currentTarget)}
             >
                 {#each languageOptions(route, 'target') as language}
                     <option value={language.code}>{language.name}</option>
                 {/each}
+                {@render morePacks()}
             </select>
         </label>
     </div>
+
+    {#if lacking.length}
+        <p class="route-need" class:refused={blockedBy === 'languagePackMissing'}>
+            <span>{languageList(lacking, state.locale)} · {t('notDownloaded')}</span>
+            <button disabled={starting} onclick={() => onPacks(engineId, lacking)}>
+                {t('goDownload')}<Icon name="chevron" size={12} />
+            </button>
+        </p>
+    {/if}
 
     <label class="field">
         <span>{t('model')}</span>

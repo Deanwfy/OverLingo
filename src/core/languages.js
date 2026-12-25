@@ -11,6 +11,16 @@ export function languageName(code, locale = 'en') {
     }
 }
 
+// Several languages as the locale joins a list: "Japanese and English".
+export function languageList(codes, locale = 'en') {
+    const names = codes.map(code => languageName(code, locale));
+    try {
+        return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
+    } catch {
+        return names.join(', ');
+    }
+}
+
 export function translationDirection(source, target, fallbackLocale = 'en') {
     const locale = target === 'zh'
         ? 'zh-Hans'

@@ -1,4 +1,4 @@
-import type { Commands, ControllerAction, ControllerSnapshot, MainView, OverlayPanel, UpdateStatus } from '../app/types';
+import type { Commands, ControllerAction, ControllerSnapshot, MainView, OverlayPanel, PacksWanted, UpdateStatus } from '../app/types';
 
 export function invoke<K extends keyof Commands>(
     command: K,
@@ -10,8 +10,8 @@ export function subscribeController(
     handler: (snapshot: ControllerSnapshot) => void,
 ): Promise<() => void>;
 export function sendControllerAction(request: ControllerAction): Promise<void>;
-export function showSettingsWindow(page?: MainView | null): Promise<void>;
-export function onMainPage(handler: (page: MainView) => void): Promise<() => void>;
+export function showSettingsWindow(page?: MainView | null, packs?: PacksWanted | null): Promise<void>;
+export function onMainPage(handler: (page: MainView, packs: PacksWanted | null) => void): Promise<() => void>;
 export function onOverlayOutsideClick(handler: () => void): Promise<() => void>;
 export function onOverlayPointerHover(handler: (hovering: boolean) => void): Promise<() => void>;
 export function onOverlayPointerAt(

@@ -473,12 +473,12 @@ mod tests {
 
         for route in [&config.routes.system, &config.routes.microphone] {
             for model in crate::translators::model_ids() {
+                let route = RouteConfig {
+                    model: model.into(),
+                    ..route.clone()
+                };
                 assert_eq!(
-                    crate::translators::route_config_error(
-                        model,
-                        &route.source_language,
-                        &route.target_language,
-                    ),
+                    crate::translators::route_config_error(&route),
                     None,
                     "{model}"
                 );

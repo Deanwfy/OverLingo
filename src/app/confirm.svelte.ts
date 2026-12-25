@@ -3,6 +3,8 @@ export interface ConfirmRequest {
     detail?: string;
     /** Names what goes ahead, so the button reads as the action and not as "OK". */
     confirmLabel: string;
+    /** For a question whose answer destroys nothing. */
+    plain?: boolean;
 }
 
 /** One question at a time, asked before something that cannot be taken back. */

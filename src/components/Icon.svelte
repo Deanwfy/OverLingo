@@ -43,6 +43,9 @@
     {:else if name === 'alert'}
         <circle cx="12" cy="12" r="9"></circle>
         <path d="M12 7.5v5.5M12 16.4v.2"></path>
+    {:else if name === 'help'}
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M9.7 9.6a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.2 1-1.2 1.8M12 16.5v.2"></path>
     {:else if name === 'spinner'}
         <path d="M12 4a8 8 0 1 0 8 8"></path>
     {:else if name === 'retry'}
@@ -61,6 +64,8 @@
     {:else if name === 'rename'}
         <path d="m4 16 10-10 4 4-10 10H4v-4Z"></path>
         <path d="m12 8 4 4"></path>
+    {:else if name === 'close'}
+        <path d="m7 7 10 10M17 7 7 17"></path>
     {:else if name === 'clear'}
         <path d="m4 15 9-9 5 5-9 9H4v-5Z"></path>
         <path d="m11 8 5 5M13 20h7"></path>

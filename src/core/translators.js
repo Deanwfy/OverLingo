@@ -5,7 +5,7 @@ import CATALOG from './translators.json' with { type: 'json' };
 // translator picker is one list grouped by provider and never has to nest a second
 // dropdown. `name` spells
 // out the product and version exactly as the provider publishes it, and `provider` names
-// who owns the API key.
+// the engine it runs on: who owns the API key, if it takes one.
 
 // A list is written inline or as the name of a set several models share; null is open.
 const resolve = codes => typeof codes === 'string' ? CATALOG.languageSets[codes] : codes;
@@ -25,19 +25,37 @@ export const LANGUAGES = [...new Set(TRANSLATORS.flatMap(entry => [
     ...entry.languages.target ?? [],
 ]))];
 
-// Providers in name order, derived so the list can never drift from the models.
-export function providers() {
-    return [...new Set(translators().map(entry => entry.provider))];
+// Engines in the catalog's order: all of them, or those that run on the device or in the
+// cloud.
+export function providers(runs) {
+    return CATALOG.engines.filter(entry => !runs || entry.runs === runs).map(entry => entry.id);
+}
+
+// What an engine is: where it `runs` and whether it takes a `key`.
+export function engine(id) {
+    return CATALOG.engines.find(entry => entry.id === id);
 }
 
 export function translators() {
     return [...TRANSLATORS].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+// Every language an engine's models take at one end, 'source' or 'target'.
+export function engineLanguages(provider, field) {
+    const models = TRANSLATORS.filter(entry => entry.provider === provider);
+    return [...new Set(models.flatMap(entry => entry.languages[field] ?? []))];
+}
+
 // Where a user goes when they are stuck on a field. Keyed by provider because credentials
 // belong to the provider, not the model. Alibaba Cloud publishes separate Chinese and
 // English sites; the others are English only.
 const DOCS = {
+    // Not a document: the 「Translation Languages…」 sheet of System Settings, where they are
+    // removed, which Apple lets no app do. The address is the one the system's own download
+    // sheet links to; without its query it opens the pane the sheet hangs from.
+    apple: {
+        translationLanguages: { default: 'x-apple.systempreferences:com.apple.Localization-Settings.extension?translation' },
+    },
     qwen: {
         languages: {
             'zh-Hans': 'https://help.aliyun.com/zh/model-studio/qwen3-5-livetranslate-flash-realtime#24e640a87fsrw',
@@ -73,6 +91,11 @@ export function keyPlaceholder(provider) {
     return KEY_PLACEHOLDERS[provider] ?? '';
 }
 
+/** Every address the app may send the user to; each has to be allowed in the capabilities. */
+export function docsUrls() {
+    return Object.values(DOCS).flatMap(topics => Object.values(topics)).flatMap(entry => Object.values(entry));
+}
+
 export function docsUrl(provider, topic, locale) {
     const entry = DOCS[provider]?.[topic];
     return entry ? entry[locale] ?? entry.default : '';
@@ -97,10 +120,9 @@ export function accepts(id, field, code) {
 // Mirrors Languages::allows in translators.rs; both run tests/fixtures/language-rules.json.
 export function allows(languages, source, target) {
     const within = (codes, code) => !codes || codes.includes(code);
-    const sources = languages.pairs?.[target];
     return within(languages.source, source)
         && within(languages.target, target)
-        && within(sources, source);
+        && within(languages.pairs?.[target], source);
 }
 
 export function supportsPair(id, source, target) {

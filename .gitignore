@@ -3,6 +3,7 @@ npm-debug.log*
 node_modules/
 dist/
 src-tauri/target.noindex/
+src-tauri/binaries/
 src-tauri/gen/
 .playwright-cli/
 .idea/

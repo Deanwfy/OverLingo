@@ -31,7 +31,7 @@
             {/if}
             <footer>
                 <button class="button">{t('cancel')}</button>
-                <button class="button danger-fill" value="confirm">{confirm.request.confirmLabel}</button>
+                <button class={['button', confirm.request.plain ? 'primary' : 'danger-fill']} value="confirm">{confirm.request.confirmLabel}</button>
             </footer>
         </form>
     </dialog>

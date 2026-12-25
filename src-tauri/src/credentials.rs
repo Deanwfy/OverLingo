@@ -10,7 +10,7 @@ pub struct CredentialStore {
 impl CredentialStore {
     pub fn load(service: impl Into<String>) -> Self {
         let service = service.into();
-        let secrets = crate::translators::engine_ids()
+        let secrets = crate::translators::keyed_engine_ids()
             .map(|provider| {
                 (
                     provider.to_owned(),
@@ -24,7 +24,7 @@ impl CredentialStore {
     /// Stores the key trimmed, since every consumer sends it verbatim as a header value.
     pub fn set(&mut self, provider: &str, secret: &str) -> Result<(), String> {
         let secret = secret.trim();
-        if !crate::translators::is_known_engine(provider) {
+        if !crate::translators::takes_key(provider) {
             return Err(format!("Unsupported credential provider: {provider}"));
         }
         write_secret(&self.service, &account(provider), secret)?;
@@ -43,7 +43,7 @@ impl CredentialStore {
     /// Each stored key as the settings page may show it, empty where there is none.
     /// Serializes as `{"qwen": "sk-a•••••wxyz", …}`; the key itself never leaves here.
     pub fn masked(&self) -> HashMap<String, String> {
-        crate::translators::engine_ids()
+        crate::translators::keyed_engine_ids()
             .map(|provider| (provider.to_owned(), mask(self.get(provider))))
             .collect()
     }
@@ -114,6 +114,8 @@ mod tests {
     fn rejects_unknown_provider_before_touching_the_keychain() {
         let mut store = CredentialStore::default();
         assert!(store.set("gemini", "secret").is_err());
+        // The on-device engine is known, and has no key to store.
+        assert!(store.set("apple", "secret").is_err());
         assert!(store.secrets.is_empty());
     }
 

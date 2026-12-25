@@ -1,6 +1,7 @@
 import { ConfirmState } from './confirm.svelte';
 import { DEFAULT_CONFIG, DEFAULT_UPDATE_STATUS } from './defaults';
 import { HistoryState } from './history.svelte';
+import { translated, type PackPart } from './packs';
 import { readableRuntimeError } from '../core/errors.js';
 import { currentLocale, setLocale, t } from '../core/locale.svelte';
 import { languageName } from '../core/languages.js';
@@ -28,8 +29,10 @@ import type {
     AppConfig,
     ConnectionVerdict,
     ControllerSnapshot,
+    EngineAssets,
     MaskedKeys,
     MainView,
+    PacksWanted,
     RouteConfig,
     RouteId,
     RouteRuntimeState,
@@ -53,10 +56,16 @@ export class AppState {
     config = $state<AppConfig>(structuredClone(DEFAULT_CONFIG) as AppConfig);
     credentials = $state<MaskedKeys>({});
     readyEngines = $state<Record<string, boolean>>({});
+    assets = $state.raw<Record<string, EngineAssets>>({});
+    /** Packs the user asked to remove, as `engine language`, until their translation is gone. */
+    private leaving = new Set<string>();
+    private assetsSeen = '';
     loading = $state(true);
     autostartStatus = $state<AutostartStatus>('disabled');
     autostartLoading = $state(false);
     view = $state<MainView>('services');
+    /** The language packs the subtitle window sent the user here for, until the page is left. */
+    packsWanted = $state<PacksWanted | null>(null);
     translationState = $state<TranslationState>('stopped');
     routeStates = $state<Record<RouteId, RouteRuntimeState>>(emptyRouteStates());
     turns = $state<Record<RouteId, TranscriptTurn[]>>({ system: [], microphone: [] });
@@ -116,7 +125,10 @@ export class AppState {
                     'main',
                     (snapshot: ControllerSnapshot) => this.applyControllerSnapshot(snapshot),
                 ),
-                onMainPage((page: MainView) => void this.setView(page)),
+                onMainPage((page: MainView, packs: PacksWanted | null) => {
+                    this.packsWanted = packs;
+                    void this.setView(page);
+                }),
             ]);
             this.credentials = credentials;
             this.autostartStatus = autostart;
@@ -275,6 +287,56 @@ export class AppState {
         return true;
     }
 
+    refreshAssets() {
+        this.dispatch({ type: 'refreshAssets' });
+    }
+
+    /** Downloads what a language's pack still lacks. */
+    downloadPack(engine: string, language: string, needs: PackPart[]) {
+        for (const part of needs) {
+            this.dispatch(part === 'recognition'
+                ? { type: 'installAsset', engine, language }
+                // The system's sheet, the only way to a translation language. The window
+                // around it is the engine's, so the interface words it.
+                : {
+                    type: 'downloadTranslation',
+                    engine,
+                    language,
+                    prompt: this.text('translationDownloadPrompt', { language: this.language(language) }),
+                });
+        }
+    }
+
+    private removeAsset(engine: string, language: string) {
+        this.dispatch({ type: 'removeAsset', engine, language });
+    }
+
+    /**
+     * Removes what the app holds of a pack. Its translation is the system's, which only
+     * the user can remove there, so the pack stays whole until that is gone: someone who
+     * changes their mind in System Settings keeps a pack that works.
+     */
+    removePack(engine: string, language: string) {
+        const status = this.assets[engine]?.status;
+        if (status && translated(status, language)) this.leaving.add(`${engine} ${language}`);
+        else this.removeAsset(engine, language);
+    }
+
+    private finishRemovals() {
+        if (this.translationActive) return;
+        for (const pack of this.leaving) {
+            const [engine, language] = pack.split(' ');
+            const status = this.assets[engine]?.status;
+            if (!status || translated(status, language)) continue;
+            this.leaving.delete(pack);
+            if (status.reserved.includes(language)) this.removeAsset(engine, language);
+        }
+    }
+
+    cancelAsset(engine: string, language: string) {
+        this.dispatch({ type: 'cancelAsset', engine, language });
+    }
+
     async saveCredential(provider: string, secret: string) {
         if (this.translationActive || !secret) return false;
         try {
@@ -336,6 +398,13 @@ export class AppState {
         this.config.qwen = structuredClone(snapshot.qwen);
         // Per key, so a snapshot that changes nothing here wakes nothing that reads it.
         for (const [id, ready] of Object.entries(snapshot.readyEngines)) this.readyEngines[id] = ready;
+        // Every snapshot carries the assets and few change them.
+        const assets = JSON.stringify(snapshot.assets);
+        if (assets !== this.assetsSeen) {
+            this.assetsSeen = assets;
+            this.assets = snapshot.assets;
+        }
+        this.finishRemovals();
         for (const routeId of ROUTE_IDS) {
             const route = snapshot.routes[routeId];
             this.config.routes[routeId] = structuredClone(route.config);

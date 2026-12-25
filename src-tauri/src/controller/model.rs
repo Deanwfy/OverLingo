@@ -3,6 +3,7 @@ use super::transcript::{TranscriptDraft, TranscriptTurn};
 use crate::app_config::{AudioConfig, OverlayConfig, QwenConfig, RouteConfig};
 use crate::audio::CapturableApplication;
 use crate::geometry::Rect;
+use crate::providers::process::Status;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -49,6 +50,30 @@ pub enum ControllerRequest {
         device: String,
     },
     RequestCaptureOptions,
+    /// Ask the engines that install assets what the machine has now.
+    RefreshAssets,
+    /// Install what an engine needs to recognise a language.
+    InstallAsset {
+        engine: String,
+        language: String,
+    },
+    /// Give up an engine's recognition asset for a language.
+    RemoveAsset {
+        engine: String,
+        language: String,
+    },
+    /// Stop installing an engine's recognition asset for a language.
+    CancelAsset {
+        engine: String,
+        language: String,
+    },
+    /// Open the system's download sheet for a translation language; the window around it
+    /// is worded by the interface, in its language.
+    DownloadTranslation {
+        engine: String,
+        language: String,
+        prompt: String,
+    },
     Exit,
     /// Quit the way `Exit` does, then come back: the installed update takes effect.
     Restart,
@@ -112,9 +137,26 @@ pub struct ControllerSnapshot {
     pub(super) qwen: QwenConfig,
     pub(super) capture: CaptureSnapshot,
     pub(super) ready_engines: HashMap<String, bool>,
+    /// By engine, for those that install assets and belong on this platform.
+    pub(super) assets: HashMap<String, AssetSnapshot>,
     pub(super) routes: HashMap<String, RouteSnapshot>,
     pub(super) start_block: Option<StartBlock>,
     pub(super) notice: Option<ControllerNotice>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AssetSnapshot {
+    /// `None` until the engine has answered.
+    pub(super) status: Option<Status>,
+    /// Language → how far its recognition asset is, as a fraction.
+    pub(super) installing: HashMap<String, f64>,
+    /// Languages being given up, while the engine lets go of them.
+    pub(super) removing: Vec<String>,
+    /// Languages whose translation the system is downloading.
+    pub(super) arriving: Vec<String>,
+    /// The system's download sheet for translation languages is open.
+    pub(super) downloading: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -138,6 +180,8 @@ pub(super) struct RouteSnapshot {
     pub(super) config: RouteConfig,
     pub(super) state: RouteState,
     pub(super) error: String,
+    /// The languages it needs installed before it can start.
+    pub(super) needs: Vec<String>,
     pub(super) turns: Vec<TranscriptTurn>,
     pub(super) draft: TranscriptDraft,
 }

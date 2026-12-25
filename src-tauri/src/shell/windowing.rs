@@ -161,11 +161,23 @@ pub enum MainPage {
     General,
 }
 
+/// The language packs of an engine the services page is asked to show, the named ones
+/// marked as what is wanted.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct Packs {
+    engine: String,
+    languages: Vec<String>,
+}
+
 /// Without a page the window comes forward on whichever one it was left on.
 #[tauri::command]
-pub fn show_settings_window(app: AppHandle, page: Option<MainPage>) -> Result<(), String> {
+pub fn show_settings_window(
+    app: AppHandle,
+    page: Option<MainPage>,
+    packs: Option<Packs>,
+) -> Result<(), String> {
     if let Some(page) = page {
-        let _ = app.emit_to("main", "main://page", page);
+        let _ = app.emit_to("main", "main://page", (page, packs));
     }
     show_settings(&app)
 }

@@ -3,6 +3,7 @@
     import type {
         ControllerSnapshot,
         MainView,
+        PacksWanted,
         OverlayAction,
         OverlayPanel,
         OverlaySettingsPatch,
@@ -155,9 +156,9 @@
         send({ type: 'settings', patch });
     }
 
-    async function leaveFor(page: MainView) {
+    async function leaveFor(page: MainView, packs: PacksWanted | null = null) {
         closePanel();
-        await showSettingsWindow(page);
+        await showSettingsWindow(page, packs);
     }
 </script>
 
@@ -182,7 +183,13 @@
         {:else}
             {#key opening}
                 {#if drawn === 'translation'}
-                    <TranslationPanel state={chromeState} {send} onManageServices={() => leaveFor('services')} />
+                    <TranslationPanel
+                        state={chromeState}
+                        open={openPanel === 'translation'}
+                        {send}
+                        onManageServices={() => leaveFor('services')}
+                        onPacks={(engine, languages) => leaveFor('services', { engine, languages })}
+                    />
                 {:else}
                     <DisplayPanel state={chromeState} {update} onMoreSettings={() => leaveFor('general')} />
                 {/if}

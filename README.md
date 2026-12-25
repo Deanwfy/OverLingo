@@ -57,17 +57,18 @@ On first use, macOS asks for system audio recording permission, and for micropho
 
 ## Supported providers
 
+- On-device (macOS 26 or later on Apple silicon): the system's own speech recognition and translation, with no API key. Language packs are downloaded from the Services page.
 - Alibaba Cloud Model Studio: [Qwen3.8 LiveTranslate Flash Realtime](https://www.alibabacloud.com/help/en/model-studio/qwen3-8-livetranslate-flash-realtime), [Qwen3.5 LiveTranslate Flash Realtime](https://www.alibabacloud.com/help/en/model-studio/qwen3-5-livetranslate-flash-realtime)
 - OpenAI: [GPT Realtime Translate](https://developers.openai.com/api/docs/guides/realtime-translation)
 - Soniox: [Real-time STT v6](https://soniox.com/docs/translation/stt-translation/rt-translation)
 
 ## Privacy
 
-Audio is sent only to the selected provider, and subtitle history stays on the device. API keys are stored in macOS Keychain or Windows Credential Manager. OverLingo has no account system, telemetry, analytics, or relay server.
+Audio is sent only to the selected provider. With the on-device service, audio and text never leave the Mac, and the system downloads its language packs from Apple. Subtitle history stays on the device. API keys are stored in macOS Keychain or Windows Credential Manager. OverLingo has no account system, telemetry, analytics, or relay server.
 
 ## Build from source
 
-Requires Rust 1.88 or later, Node.js 24 LTS, and the native macOS or Windows toolchain.
+Requires Rust 1.88 or later, Node.js 24 LTS, and the native macOS or Windows toolchain. On macOS that means Xcode 26 or later, which builds the on-device engine.
 
 ```bash
 npm ci

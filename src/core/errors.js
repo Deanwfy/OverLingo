@@ -1,5 +1,8 @@
 export function readableRuntimeError(error, text) {
     const message = error?.message || String(error || text('unknownError'));
+    // An engine names what stopped it by a code in front of its own words.
+    const code = /^(languagePackMissing|engineUnavailable|downloadWindowLost)\b/.exec(message)?.[1];
+    if (code) return text(code);
     if (/has not played any audio/i.test(message)) {
         return text('captureApplicationSilent');
     }

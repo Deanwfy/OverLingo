@@ -5,6 +5,7 @@ use super::transcript::TranscriptTurn;
 use super::{Action, ControllerActor, MICROPHONE_ROUTE, ROUTE_IDS};
 use crate::audio::capture::{AudioSink, AudioState, CaptureRequest};
 use crate::diagnostics;
+use crate::providers::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -144,9 +145,12 @@ impl ControllerActor {
                 .is_some_and(|route| route.enabled)
             {
                 self.stop_route(route_id);
-            } else if self.route_config_error(route_id).is_some() {
+            } else if self.route_config_error(route_id).is_some()
+                || !self.route_needs(route_id).is_empty()
+            {
                 // A half-edited route keeps whatever session it already has; swapping to a
-                // combination the translator cannot serve would only kill working subtitles.
+                // combination the translator cannot serve, or has yet to download, would
+                // only kill working subtitles.
             } else if self.routes.contains_key(route_id) {
                 self.refresh_route(route_id);
             } else {
@@ -518,7 +522,8 @@ impl ControllerActor {
         route.error = error.clone();
         route.bridge.detach();
         let outputs = route.close_transcript();
-        let retrying = route.reconnect_attempt < MAX_RECONNECT_ATTEMPTS;
+        let lasting = process::lasting(&error);
+        let retrying = !lasting && route.reconnect_attempt < MAX_RECONNECT_ATTEMPTS;
         if retrying {
             route.reconnect_attempt += 1;
             route.state = RouteState::Reconnecting;
@@ -547,6 +552,10 @@ impl ControllerActor {
         } else {
             self.stop_capture(route_id);
             self.set_notice(error);
+            if lasting {
+                // The engine has less than it last said it had.
+                self.refresh_assets();
+            }
         }
         self.sync_translation_state();
         self.publish();

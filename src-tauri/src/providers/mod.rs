@@ -1,4 +1,7 @@
+pub mod apple;
+pub mod cascade;
 pub mod openai_realtime;
+pub mod process;
 pub mod qwen_realtime;
 pub mod soniox_realtime;
 
@@ -225,7 +228,7 @@ pub enum Event {
     Closed(String),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FragmentKind {
     Original,
     Translation,
@@ -337,6 +340,25 @@ impl Events {
 pub trait Connection: Send {
     fn send_audio(&self, pcm: Vec<u8>) -> Result<(), String>;
     fn stop(&self);
+}
+
+/// The connection of a session that takes its audio as it comes and is told to stop over
+/// a channel each.
+struct Channels {
+    audio_tx: mpsc::UnboundedSender<Vec<u8>>,
+    stop_tx: mpsc::UnboundedSender<()>,
+}
+
+impl Connection for Channels {
+    fn send_audio(&self, pcm: Vec<u8>) -> Result<(), String> {
+        self.audio_tx
+            .send(pcm)
+            .map_err(|error| format!("send audio failed: {error}"))
+    }
+
+    fn stop(&self) {
+        let _ = self.stop_tx.send(());
+    }
 }
 
 fn redact(message: String, secrets: &[String]) -> String {

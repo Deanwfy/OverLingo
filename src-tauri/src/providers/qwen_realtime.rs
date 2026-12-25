@@ -1,5 +1,5 @@
 use super::{
-    close_reason, dial, drain, judge_realtime, Connection, Event, Events, FragmentKind, Joined,
+    close_reason, dial, drain, judge_realtime, Channels, Event, Events, FragmentKind, Joined,
     Probe, ProviderState, SessionLog, DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
@@ -39,23 +39,6 @@ pub struct QwenRealtimeConfig {
     pub protocol: Protocol,
 }
 
-struct Session {
-    audio_tx: mpsc::UnboundedSender<Vec<u8>>,
-    stop_tx: mpsc::UnboundedSender<()>,
-}
-
-impl Connection for Session {
-    fn send_audio(&self, pcm: Vec<u8>) -> Result<(), String> {
-        self.audio_tx
-            .send(pcm)
-            .map_err(|error| format!("send audio failed: {error}"))
-    }
-
-    fn stop(&self) {
-        let _ = self.stop_tx.send(());
-    }
-}
-
 pub fn start_session(
     config: QwenRealtimeConfig,
     events: Events,
@@ -75,7 +58,7 @@ pub fn start_session(
         "qwen",
         details,
         vec![config.api_key.clone(), config.workspace_id.clone()],
-        Session { audio_tx, stop_tx },
+        Channels { audio_tx, stop_tx },
         events,
         move |log, events| run_session(log, config, audio_rx, stop_rx, events),
     ))

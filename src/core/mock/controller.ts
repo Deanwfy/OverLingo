@@ -1,9 +1,12 @@
 import { DEFAULT_CONFIG } from '../../app/defaults';
+import { ROUTE_IDS } from '../../app/types';
 import type {
     AppConfig,
     ControllerAction,
     ControllerSnapshot,
     LocaleSetting,
+    MainView,
+    PacksWanted,
     ResolvedLocale,
     RouteId,
     TranscriptTurn,
@@ -11,6 +14,7 @@ import type {
 import type { Surface } from '../runtime';
 import { translator } from '../translators.js';
 import { locale } from '../i18n.js';
+import { cancel, download, install, previewAssets, readyAssets, remove, routeNeeds } from './assets';
 import { announceRecord } from './chrome';
 import { readyEngines } from './keys';
 import { saveSession } from './sessions';
@@ -55,6 +59,13 @@ const demoStart = () => new Date(demoParams().get('at') ?? Date.now());
 // `?speed=0.25` slows the demo so every frame can be captured; timing is scaled back on encode.
 const demoSpeed = () => Number(demoParams().get('speed')) || 1;
 let autostarted = false;
+
+// `?packs=apple:ja,fr` lands on the services page as the route card's link does.
+export function onMainPage(handler: (page: MainView, packs: PacksWanted | null) => void) {
+    const [engine, languages] = demoParams().get('packs')?.split(':') ?? [];
+    if (engine) handler('services', { engine, languages: languages ? languages.split(',') : [] });
+    return () => {};
+}
 
 export async function sendControllerAction(request: ControllerAction) {
     const state = snapshot();
@@ -105,6 +116,20 @@ export async function sendControllerAction(request: ControllerAction) {
         case 'requestCaptureOptions':
             Object.assign(state.capture, structuredClone(CAPTURE));
             break;
+        case 'refreshAssets':
+            return;
+        case 'installAsset':
+            install(state.assets[request.engine], request.language, assetsChanged);
+            return;
+        case 'removeAsset':
+            remove(state.assets[request.engine], request.language, assetsChanged);
+            return;
+        case 'cancelAsset':
+            cancel(state.assets[request.engine], request.language, assetsChanged);
+            return;
+        case 'downloadTranslation':
+            download(state.assets[request.engine], request.language, assetsChanged);
+            return;
         case 'toggleTranslation':
             setTranslation(['starting', 'running', 'paused'].includes(state.translationState) ? 'stop' : 'start');
             return;
@@ -133,11 +158,17 @@ const resolved = (setting: LocaleSetting) => (setting === 'auto' ? locale() : se
 // A workspace ID for a first visit, so Qwen's settings row has something saved to show.
 const DEMO_WORKSPACE_ID = 'llm-preview';
 
+/** Ready by its key, or by what it has installed. */
+const ready = (assets: ControllerSnapshot['assets']) => ({ ...readyEngines(), ...readyAssets(assets) });
+
 /** The provider keys changed: readiness follows them. */
 export function keysChanged() {
-    snapshot().readyEngines = readyEngines();
+    const state = snapshot();
+    state.readyEngines = ready(state.assets);
     broadcast();
 }
+
+const assetsChanged = keysChanged;
 
 function snapshot(): PreviewState {
     if (controllerState) return controllerState;
@@ -151,12 +182,14 @@ function snapshot(): PreviewState {
         config: structuredClone(config.routes[routeId]),
         state: 'stopped',
         error: '',
+        needs: [],
         turns: [],
         draft: { original: '', translation: '' },
     });
     if (demoScene() === 'video') config.routes.microphone.enabled = false;
     config.overlay.layout = demoLayout() ?? config.overlay.layout;
     const demo = demoParams().has('autostart');
+    const assets = previewAssets();
     controllerState = {
         locale: resolved(config.locale),
         preferredLocale: config.locale,
@@ -169,7 +202,8 @@ function snapshot(): PreviewState {
             : structuredClone(config.audio),
         qwen: structuredClone(config.qwen),
         capture: { capabilities: { applicationCapture: true }, applications: [], microphones: [], loading: false },
-        readyEngines: readyEngines(),
+        readyEngines: ready(assets),
+        assets,
         routes: {
             system: route('system'),
             microphone: route('microphone'),
@@ -179,6 +213,8 @@ function snapshot(): PreviewState {
     };
     return controllerState;
 }
+
+let refusals = 0;
 
 function setTranslation(command: Command) {
     const state = snapshot();
@@ -201,6 +237,13 @@ function setTranslation(command: Command) {
     if (command === 'resume') {
         state.translationState = 'running';
     } else if (command === 'start') {
+        const lacking = ROUTE_IDS.find(routeId => state.routes[routeId].needs.length);
+        if (lacking) {
+            refusals += 1;
+            state.startBlock = { attempt: refusals, place: 'route', id: lacking, code: 'languagePackMissing' };
+            broadcast();
+            return;
+        }
         state.translationState = 'starting';
         state.overlayVisible = true;
         state.config.enabled = true;
@@ -341,6 +384,14 @@ function persistConfig(state: PreviewState) {
 }
 
 function broadcast() {
-    const state = structuredClone(snapshot());
+    const current = snapshot();
+    const lacking = ROUTE_IDS.filter(routeId => {
+        const route = current.routes[routeId];
+        route.needs = route.config.enabled ? routeNeeds(route.config, current) : [];
+        return route.needs.length > 0;
+    });
+    // A refusal stands only until the start it refused would go through.
+    if (!lacking.length) current.startBlock = null;
+    const state = structuredClone(current);
     for (const handler of subscribers.values()) handler(state);
 }

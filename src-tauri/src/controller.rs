@@ -1,6 +1,7 @@
 use crate::app_config::{AppConfig, RouteConfig};
 use crate::audio::CapturableApplication;
 use crate::geometry::Rect;
+use crate::providers::process::Status;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,6 +9,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tokio::sync::mpsc;
 
+mod assets;
 mod journal;
 mod model;
 mod provider;
@@ -18,6 +20,7 @@ mod snapshot;
 mod state;
 mod transcript;
 
+use assets::AssetWork;
 use journal::Journal;
 use model::{
     ControllerNotice, ControllerSnapshot, OverlaySettingsPatch, Place, TranslationCommand,
@@ -164,6 +167,37 @@ pub(crate) enum Action {
     },
     CaptureOptionsLoaded(Result<(Vec<CapturableApplication>, Vec<String>), String>),
     CredentialsChanged,
+    Assets {
+        engine: &'static str,
+        status: Result<Status, String>,
+        /// The answer to the controller's own question, not one a task asked for itself.
+        asked: bool,
+    },
+    AssetProgress {
+        engine: &'static str,
+        language: String,
+        fraction: f64,
+    },
+    AssetInstalled {
+        engine: &'static str,
+        language: String,
+        result: Result<(), String>,
+    },
+    AssetRemoved {
+        engine: &'static str,
+        language: String,
+        result: Result<(), String>,
+    },
+    TranslationSheetClosed {
+        engine: &'static str,
+        language: String,
+        result: Result<(), String>,
+    },
+    TranslationArriving {
+        engine: &'static str,
+        language: String,
+        arriving: bool,
+    },
     SaveConfig(u64),
     OverlayFrame(Rect),
 }
@@ -190,8 +224,13 @@ struct ControllerActor {
     save_generation: u64,
     /// Which engines can dial, as `settle_routes` last found them.
     ready_engines: HashMap<String, bool>,
+    /// What each engine that installs assets last said it has; `None` until it answers.
+    assets: HashMap<String, Option<Status>>,
+    asset_work: HashMap<&'static str, AssetWork>,
     /// The number of the last refused start, until that start would go through.
     refused_start: Option<u64>,
+    /// A start is held until the engines have said again what the machine has.
+    start_waiting: bool,
     notice: Option<ControllerNotice>,
 }
 
@@ -221,7 +260,12 @@ impl ControllerActor {
             sequence: 0,
             save_generation: 0,
             ready_engines: HashMap::new(),
+            assets: crate::translators::asset_engines()
+                .map(|engine| (engine.to_owned(), None))
+                .collect(),
+            asset_work: HashMap::new(),
             refused_start: None,
+            start_waiting: false,
             notice: None,
         }
     }
@@ -231,6 +275,7 @@ impl ControllerActor {
         if self.settle_routes() {
             self.save_config();
         }
+        self.refresh_assets();
         // The box comes back if it was showing at the last quit.
         if self.config.overlay.enabled {
             self.set_overlay_visible(true, false);
@@ -271,7 +316,37 @@ impl ControllerActor {
                     }
                     self.publish();
                 }
-                Action::CredentialsChanged => self.credentials_changed(),
+                Action::CredentialsChanged => self.readiness_changed(),
+                Action::Assets {
+                    engine,
+                    status,
+                    asked,
+                } => self.assets_loaded(engine, status, asked),
+                Action::AssetProgress {
+                    engine,
+                    language,
+                    fraction,
+                } => self.asset_progress(engine, &language, fraction),
+                Action::AssetInstalled {
+                    engine,
+                    language,
+                    result,
+                } => self.asset_installed(engine, &language, result),
+                Action::AssetRemoved {
+                    engine,
+                    language,
+                    result,
+                } => self.asset_removed(engine, &language, result),
+                Action::TranslationSheetClosed {
+                    engine,
+                    language,
+                    result,
+                } => self.translation_sheet_closed(engine, language, result),
+                Action::TranslationArriving {
+                    engine,
+                    language,
+                    arriving,
+                } => self.translation_arriving(engine, language, arriving),
                 Action::SaveConfig(generation) => {
                     if generation == self.save_generation {
                         self.save_config();
@@ -317,6 +392,11 @@ impl ControllerActor {
             ControllerRequest::Capture { bundle_id } => self.update_capture(bundle_id),
             ControllerRequest::MicrophoneDevice { device } => self.update_microphone_device(device),
             ControllerRequest::RequestCaptureOptions => self.load_capture_options(),
+            request @ (ControllerRequest::RefreshAssets
+            | ControllerRequest::InstallAsset { .. }
+            | ControllerRequest::RemoveAsset { .. }
+            | ControllerRequest::CancelAsset { .. }
+            | ControllerRequest::DownloadTranslation { .. }) => self.handle_asset_request(request),
             ControllerRequest::Exit => {
                 self.shut_down();
                 crate::exit_now(&self.app);
@@ -337,10 +417,21 @@ impl ControllerActor {
     }
 
     fn start_translation(&mut self) {
+        self.start(true);
+    }
+
+    /// With `ask`, a start that only lacks language packs first hears the engines again:
+    /// what they last said may be older than a download.
+    fn start(&mut self, ask: bool) {
         if self.translation_state.is_active() {
             return;
         }
-        if let Some((_, place)) = self.start_blocker() {
+        if let Some((code, place)) = self.start_blocker() {
+            if ask && code == "languagePackMissing" {
+                self.start_waiting = true;
+                self.refresh_assets();
+                return;
+            }
             self.refused_start = Some(self.next_sequence());
             match place {
                 Place::Route(_) => self.show_overlay_panel(),

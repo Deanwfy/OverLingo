@@ -2,7 +2,9 @@ use super::model::{OverlaySettingsPatch, Place, QwenSettingsPatch, RouteSettings
 use super::{enabled_route_ids, route_config, route_config_mut, Action, ControllerActor};
 use crate::app_config::{is_overlay_layout, normalize_overlay, ApplicationReference, RouteConfig};
 use crate::audio::capture;
-use crate::translators::{engine_of, ready_engines, route_blocker, route_config_error, Blocker};
+use crate::translators::{
+    engine_of, ready_engines, route_blocker, route_config_error, route_needs, Blocker, Machine,
+};
 use tauri::Manager;
 
 impl ControllerActor {
@@ -12,7 +14,15 @@ impl ControllerActor {
 
     pub(super) fn route_config_error(&self, route_id: &str) -> Option<&'static str> {
         let route = self.route_config(route_id)?;
-        route_config_error(&route.model, &route.source_language, &route.target_language)
+        route_config_error(route)
+    }
+
+    /// The languages a route in use still needs downloaded.
+    pub(super) fn route_needs(&self, route_id: &str) -> Vec<String> {
+        self.route_config(route_id)
+            .filter(|route| route.enabled)
+            .map(|route| route_needs(route, &self.assets))
+            .unwrap_or_default()
     }
 
     pub(super) fn enabled_route_ids(&self) -> Vec<&'static str> {
@@ -109,19 +119,21 @@ impl ControllerActor {
         self.publish();
     }
 
-    pub(super) fn credentials_changed(&mut self) {
+    /// A key was saved or cleared, or an engine's assets changed. A route that was held
+    /// back by what was missing takes its settings now.
+    pub(super) fn readiness_changed(&mut self) {
         if self.settle_routes() {
             self.save_config();
-            self.reconfigure_if_active();
         }
+        self.reconfigure_if_active();
         self.publish();
     }
 
-    /// Run after every change to a key or to an engine's settings, and once at launch.
-    /// Says whether a route changed.
+    /// Run after every change to a key, to an engine's settings or to its assets, and once
+    /// at launch. Says whether a route changed.
     pub(super) fn settle_routes(&mut self) -> bool {
         let ready = self
-            .with_credentials(|store| ready_engines(&self.config, store))
+            .with_machine(|machine| ready_engines(&self.config, machine))
             .unwrap_or_default();
         let was_ready = std::mem::replace(&mut self.ready_engines, ready);
         self.config.follow_ready(&was_ready, &self.ready_engines)
@@ -246,16 +258,28 @@ impl ControllerActor {
         if enabled.is_empty() {
             return Some(("chooseAudioSource", Place::Route(None)));
         }
-        self.with_credentials(|credentials| {
+        self.with_machine(|machine| {
             enabled.into_iter().find_map(|route_id| {
                 let route = self.route_config(route_id)?;
-                Some(match route_blocker(route, &self.config, credentials)? {
+                Some(match route_blocker(route, &self.config, machine)? {
                     Blocker::Route(code) => (code, Place::Route(Some(route_id))),
                     Blocker::NoTranslator => ("noTranslator", Place::Translators),
+                    Blocker::Assets => ("languagePackMissing", Place::Route(Some(route_id))),
                 })
             })
         })
         .flatten()
+    }
+
+    /// Reads the stored keys beside the known assets, or `None` when the keys cannot be
+    /// reached.
+    fn with_machine<T>(&self, read: impl FnOnce(&Machine) -> T) -> Option<T> {
+        self.with_credentials(|credentials| {
+            read(&Machine {
+                credentials,
+                assets: &self.assets,
+            })
+        })
     }
 
     /// Opens the subtitle panel, bringing the subtitle box back first if it was hidden.

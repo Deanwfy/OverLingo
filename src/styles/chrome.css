@@ -531,6 +531,7 @@ body {
     min-width: 0;
     display: grid;
     gap: 8px;
+    align-content: start;
     padding: 10px;
     border-radius: var(--radius-row);
     background: var(--row);
@@ -586,6 +587,44 @@ body {
     grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
     align-items: end;
     gap: 2px;
+}
+
+/* The chosen languages that are not downloaded, and the way to where they are. */
+.route-need {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 19px;
+    margin: 0;
+    padding: 0 2px 0 4px;
+    color: var(--secondary-text);
+    font-size: var(--font-caption);
+    line-height: 15px;
+}
+
+.route-need.refused > span {
+    color: var(--danger-ink);
+}
+
+.route-need button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--accent-ink);
+    font-size: var(--font-caption);
+    font-weight: 600;
+    line-height: 15px;
+}
+
+.route-need button.hover:not(:disabled) {
+    background: var(--fill-hover);
 }
 
 .route-card .swap {

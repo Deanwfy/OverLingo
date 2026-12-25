@@ -57,17 +57,18 @@
 
 ## 支持的服务商
 
+- 本地（macOS 26 及以上，Apple 芯片）：系统自带的语音识别和翻译，不需要 API Key。语言包在「服务」页下载。
 - 阿里云百炼：[Qwen3.8 LiveTranslate Flash Realtime](https://help.aliyun.com/zh/model-studio/qwen3-8-livetranslate-flash-realtime)、[Qwen3.5 LiveTranslate Flash Realtime](https://help.aliyun.com/zh/model-studio/qwen3-5-livetranslate-flash-realtime)
 - OpenAI：[GPT Realtime Translate](https://developers.openai.com/api/docs/guides/realtime-translation)
 - Soniox：[Real-time STT v6](https://soniox.com/docs/translation/stt-translation/rt-translation)
 
 ## 隐私
 
-音频只会发送给选定的服务商，字幕历史始终保留在本机。API Key 保存在 macOS 钥匙串或 Windows 凭据管理器中。OverLingo 没有账号体系，也没有遥测、统计分析或中转服务器。
+音频只会发送给选定的服务商。使用本地服务时，音频和文字都不离开这台 Mac，语言包由系统从 Apple 下载。字幕历史始终保留在本机。API Key 保存在 macOS 钥匙串或 Windows 凭据管理器中。OverLingo 没有账号体系，也没有遥测、统计分析或中转服务器。
 
 ## 从源码构建
 
-需要 Rust 1.88 及以上、Node.js 24 LTS，以及 macOS 或 Windows 的原生工具链。
+需要 Rust 1.88 及以上、Node.js 24 LTS，以及 macOS 或 Windows 的原生工具链。macOS 上需要 Xcode 26 及以上，用来构建本地引擎。
 
 ```bash
 npm ci

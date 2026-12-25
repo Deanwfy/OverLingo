@@ -102,12 +102,14 @@
         font-weight: 700;
     }
 
-    .button.ghost {
+    .button.ghost,
+    .icon-button.ghost {
         --fill: transparent;
         color: var(--secondary-text);
     }
 
-    .button.ghost:hover:not(:disabled) {
+    .button.ghost:hover:not(:disabled),
+    .icon-button.ghost:hover:not(:disabled) {
         background: color-mix(in srgb, var(--text) 8%, transparent);
     }
 
@@ -374,6 +376,45 @@
         animation: spin 900ms linear infinite;
     }
 
+    /* Something that has just taken the place of something else. */
+    .appearing {
+        animation: appear 140ms var(--ease) backwards;
+    }
+
+    @keyframes appear {
+        from { opacity: 0; }
+    }
+
+    /* One bar for every download. The system gives no fraction for some: there a piece
+       of the same bar goes to and fro. */
+    progress {
+        appearance: none;
+        height: 4px;
+        border: 0;
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--track);
+        --track: color-mix(in srgb, var(--text) 14%, transparent);
+    }
+
+    progress::-webkit-progress-bar {
+        background: none;
+    }
+
+    progress::-webkit-progress-value {
+        border-radius: 2px;
+        background: var(--accent);
+    }
+
+    progress:indeterminate {
+        background: linear-gradient(var(--accent), var(--accent)) 0 0 / 30% 100% no-repeat, var(--track);
+        animation: sweep 1.6s ease-in-out infinite alternate;
+    }
+
+    @keyframes sweep {
+        to { background-position: 100% 0, 0 0; }
+    }
+
     @keyframes spin {
         to { transform: rotate(360deg); }
     }
@@ -390,7 +431,9 @@
 
     @media (prefers-reduced-motion: reduce) {
         .spinning,
-        .ticked > .icon {
+        .ticked > .icon,
+        .appearing,
+        progress:indeterminate {
             animation: none;
         }
 

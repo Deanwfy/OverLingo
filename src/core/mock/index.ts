@@ -6,4 +6,4 @@
 
 export { getAutostartStatus, getUpdateStatus, invoke, setAutostartEnabled } from './commands';
 export { onOverlayPanel, onOverlayRecordClosed, setOverlayPanel } from './chrome';
-export { sendControllerAction, subscribeController } from './controller';
+export { onMainPage, sendControllerAction, subscribeController } from './controller';

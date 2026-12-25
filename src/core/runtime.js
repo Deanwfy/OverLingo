@@ -28,13 +28,14 @@ export async function sendControllerAction(request) {
 }
 
 // `page` names where the main window should land; without one it stays where it was.
-export async function showSettingsWindow(page = null) {
-    if (native) await invokeNative('show_settings_window', { page });
+// `packs` asks the services page for an engine's language packs, some of them wanted.
+export async function showSettingsWindow(page = null, packs = null) {
+    if (native) await invokeNative('show_settings_window', { page, packs });
 }
 
 export async function onMainPage(handler) {
-    if (!native) return () => {};
-    return listen('main://page', event => handler(event.payload));
+    if (!native) return (await mock).onMainPage(handler);
+    return listen('main://page', event => handler(...event.payload));
 }
 
 export async function onOverlayOutsideClick(handler) {

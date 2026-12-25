@@ -115,7 +115,7 @@ body {
 }
 
 .doc-link:hover {
-    text-decoration: underline;
+    opacity: 0.72;
 }
 
 .general-view {

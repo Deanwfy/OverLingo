@@ -1,5 +1,15 @@
 {
+    "engines": [
+        { "id": "apple", "runs": "device", "key": false },
+        { "id": "openai", "runs": "cloud", "key": true },
+        { "id": "qwen", "runs": "cloud", "key": true },
+        { "id": "soniox", "runs": "cloud", "key": true }
+    ],
     "languageSets": {
+        "apple": [
+            "ar", "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt", "ru", "th", "tr",
+            "uk", "vi", "zh"
+        ],
         "alibaba": [
             "af", "ar", "ast", "az", "be", "bg", "bn", "bs", "ca", "ceb", "cs", "da", "de", "el", "en", "es",
             "et", "fa", "fi", "fil", "fr", "gl", "gu", "he", "hi", "hr", "hu", "id", "is", "it", "ja", "jv",
@@ -14,6 +24,13 @@
         ]
     },
     "models": [
+        {
+            "id": "apple-on-device",
+            "provider": "apple",
+            "name": "Apple On-Device",
+            "default": true,
+            "languages": { "source": "apple", "target": "apple" }
+        },
         {
             "id": "qwen3.8-livetranslate-flash-realtime",
             "provider": "qwen",

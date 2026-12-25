@@ -1,5 +1,5 @@
 use super::{
-    close_reason, dial, drain, Connection, Event, Events, FragmentKind, Probe, ProviderState,
+    close_reason, dial, drain, Channels, Event, Events, FragmentKind, Probe, ProviderState,
     SessionLog, Verdict, DRAIN_LIMIT,
 };
 use crate::diagnostics::field;
@@ -24,23 +24,6 @@ pub struct SonioxRealtimeConfig {
     pub target_language: String,
 }
 
-struct Session {
-    audio_tx: mpsc::UnboundedSender<Vec<u8>>,
-    stop_tx: mpsc::UnboundedSender<()>,
-}
-
-impl Connection for Session {
-    fn send_audio(&self, pcm: Vec<u8>) -> Result<(), String> {
-        self.audio_tx
-            .send(pcm)
-            .map_err(|error| format!("send audio failed: {error}"))
-    }
-
-    fn stop(&self) {
-        let _ = self.stop_tx.send(());
-    }
-}
-
 pub fn start_session(
     config: SonioxRealtimeConfig,
     events: Events,
@@ -58,7 +41,7 @@ pub fn start_session(
         "soniox",
         details,
         vec![config.api_key.clone()],
-        Session { audio_tx, stop_tx },
+        Channels { audio_tx, stop_tx },
         events,
         move |log, events| run_session(log, config, audio_rx, stop_rx, events),
     ))

@@ -81,6 +81,11 @@ export type ControllerAction =
     | { type: 'capture'; bundleId: string }
     | { type: 'microphoneDevice'; device: string }
     | { type: 'requestCaptureOptions' }
+    | { type: 'refreshAssets' }
+    | { type: 'installAsset'; engine: string; language: string }
+    | { type: 'removeAsset'; engine: string; language: string }
+    | { type: 'cancelAsset'; engine: string; language: string }
+    | { type: 'downloadTranslation'; engine: string; language: string; prompt: string }
     | { type: 'translation'; command: 'start' | 'pause' | 'resume' | 'stop' }
     | { type: 'toggleTranslation' }
     | { type: 'toggleOverlay' }
@@ -89,11 +94,43 @@ export type ControllerAction =
     | { type: 'exit' };
 
 export type OverlayAction = Extract<ControllerAction, {
-    type: 'settings' | 'route' | 'routeSettings' | 'retryRoute' | 'capture' | 'microphoneDevice' | 'requestCaptureOptions' | 'translation' | 'hide';
+    type: 'settings' | 'route' | 'routeSettings' | 'retryRoute' | 'capture' | 'microphoneDevice' | 'requestCaptureOptions'
+        | 'refreshAssets' | 'translation' | 'hide';
 }>;
 
 /** Each provider's stored key by provider id, masked by the backend; empty when there is none. */
 export type MaskedKeys = Record<string, string>;
+
+/** An engine's language packs the services page is asked to show, `languages` marked as wanted. */
+export interface PacksWanted {
+    engine: string;
+    languages: string[];
+}
+
+export type AssetState = 'installed' | 'downloadable' | 'unsupported';
+
+/** What an engine that installs its own assets has on this machine. */
+export interface EngineAssets {
+    /** Null until the engine has answered. */
+    status: {
+        /** False where the engine cannot run at all. */
+        available: boolean;
+        recognition: Record<string, AssetState>;
+        /** The languages whose recognition asset this app holds, and so can remove. */
+        reserved: string[];
+        translation: Record<string, AssetState>;
+        /** Each `[source, target]` whose translation is installed. */
+        pairs: Array<[string, string]>;
+    } | null;
+    /** Language → how far its recognition asset is, as a fraction. */
+    installing: Record<string, number>;
+    /** Languages being given up, while the engine lets go of them. */
+    removing: string[];
+    /** Languages whose translation the system is downloading. It gives no progress. */
+    arriving: string[];
+    /** The system's download sheet for translation languages is open. */
+    downloading: boolean;
+}
 
 export interface TranscriptTurn {
     type?: 'draft' | 'turn';
@@ -136,10 +173,14 @@ export interface ControllerSnapshot {
         loading: boolean;
     };
     readyEngines: Record<string, boolean>;
+    /** By engine, for those that install assets and belong on this platform. */
+    assets: Record<string, EngineAssets>;
     routes: Record<RouteId, {
         config: RouteConfig;
         state: RouteState;
         error: string;
+        /** The languages it needs downloaded before it can start; none while it is off. */
+        needs: string[];
         turns: TranscriptTurn[];
         draft: TranscriptDraft;
     }>;
@@ -159,7 +200,8 @@ export type StartBlock = {
         /** A route's card in the subtitle panel; every card when no route is named. */
         place: 'route';
         id: RouteId | null;
-        code: 'chooseAudioSource' | 'chooseTranslator' | 'invalidLanguagePair' | 'unsupportedLanguage';
+        code: 'chooseAudioSource' | 'chooseTranslator' | 'invalidLanguagePair' | 'unsupportedLanguage'
+            | 'languagePackMissing';
     }
     | {
         /** The main window's translator page: none is set up, so there is none to choose. */
