@@ -57,7 +57,7 @@ impl ControllerActor {
                     RouteSnapshot {
                         config: self.route_config(route_id).cloned().unwrap_or_default(),
                         state: active.map_or(RouteState::Stopped, |route| route.state),
-                        error: active.map_or("", |route| route.error.as_str()).into(),
+                        error: active.map(|route| route.error.clone()).unwrap_or_default(),
                         needs: self.route_needs(route_id),
                         turns,
                         draft: self.visible_draft(route_id),

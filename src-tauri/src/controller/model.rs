@@ -4,6 +4,7 @@ use crate::app_config::{AudioConfig, OverlayConfig, QwenConfig, RouteConfig};
 use crate::audio::CapturableApplication;
 use crate::geometry::Rect;
 use crate::providers::process::Status;
+use crate::providers::Failure;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -57,8 +58,8 @@ pub enum ControllerRequest {
         engine: String,
         language: String,
     },
-    /// Give up an engine's recognition asset for a language.
-    RemoveAsset {
+    /// Remove what the app holds of an engine's pack for a language.
+    RemovePack {
         engine: String,
         language: String,
     },
@@ -179,7 +180,7 @@ pub(super) struct CaptureCapabilities {
 pub(super) struct RouteSnapshot {
     pub(super) config: RouteConfig,
     pub(super) state: RouteState,
-    pub(super) error: String,
+    pub(super) error: Failure,
     /// The languages it needs installed before it can start.
     pub(super) needs: Vec<String>,
     pub(super) turns: Vec<TranscriptTurn>,
@@ -190,7 +191,8 @@ pub(super) struct RouteSnapshot {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ControllerNotice {
     pub(super) id: u64,
-    pub(super) message: String,
+    #[serde(flatten)]
+    pub(super) failure: Failure,
 }
 
 /// A start that was refused: why, and where the user puts it right.

@@ -85,7 +85,7 @@ export type ControllerAction =
     | { type: 'requestCaptureOptions' }
     | { type: 'refreshAssets' }
     | { type: 'installAsset'; engine: string; language: string }
-    | { type: 'removeAsset'; engine: string; language: string }
+    | { type: 'removePack'; engine: string; language: string }
     | { type: 'cancelAsset'; engine: string; language: string }
     | { type: 'downloadTranslation'; engine: string; language: string; prompt: string }
     | { type: 'translation'; command: 'start' | 'pause' | 'resume' | 'stop' }
@@ -155,9 +155,17 @@ export interface TranscriptUpdate extends TranscriptTurn {
     type: 'draft' | 'turn';
 }
 
+/** Why an engine failed, in its own words, under a code where the interface has words for it. */
+export interface Failure {
+    code: string | null;
+    message: string;
+}
+
+export const noFailure = (): Failure => ({ code: null, message: '' });
+
 export interface RouteRuntimeState {
     state: RouteState;
-    error: string;
+    error: Failure;
 }
 
 export interface ControllerSnapshot {
@@ -180,14 +188,14 @@ export interface ControllerSnapshot {
     routes: Record<RouteId, {
         config: RouteConfig;
         state: RouteState;
-        error: string;
+        error: Failure;
         /** The languages it needs downloaded before it can start; none while it is off. */
         needs: string[];
         turns: TranscriptTurn[];
         draft: TranscriptDraft;
     }>;
     startBlock: StartBlock | null;
-    notice: { id: number; message: string } | null;
+    notice: ({ id: number } & Failure) | null;
 }
 
 /**

@@ -2,6 +2,7 @@ use crate::app_config::{AppConfig, RouteConfig};
 use crate::audio::CapturableApplication;
 use crate::geometry::Rect;
 use crate::providers::process::Status;
+use crate::providers::Failure;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -169,7 +170,7 @@ pub(crate) enum Action {
     CredentialsChanged,
     Assets {
         engine: &'static str,
-        status: Result<Status, String>,
+        status: Result<Status, Failure>,
         /// The answer to the controller's own question, not one a task asked for itself.
         asked: bool,
     },
@@ -181,17 +182,17 @@ pub(crate) enum Action {
     AssetInstalled {
         engine: &'static str,
         language: String,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     },
     AssetRemoved {
         engine: &'static str,
         language: String,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     },
     TranslationSheetClosed {
         engine: &'static str,
         language: String,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     },
     TranslationArriving {
         engine: &'static str,
@@ -394,7 +395,7 @@ impl ControllerActor {
             ControllerRequest::RequestCaptureOptions => self.load_capture_options(),
             request @ (ControllerRequest::RefreshAssets
             | ControllerRequest::InstallAsset { .. }
-            | ControllerRequest::RemoveAsset { .. }
+            | ControllerRequest::RemovePack { .. }
             | ControllerRequest::CancelAsset { .. }
             | ControllerRequest::DownloadTranslation { .. }) => self.handle_asset_request(request),
             ControllerRequest::Exit => {
@@ -478,6 +479,7 @@ impl ControllerActor {
         }
         self.stop_routes();
         self.translation_state = TranslationState::Stopped;
+        self.finish_removals();
         self.turns.clear();
         if let Some(journal) = self.journal.as_mut() {
             journal.finish();
@@ -558,9 +560,10 @@ impl ControllerActor {
         self.sequence
     }
 
-    fn set_notice(&mut self, message: String) {
+    fn set_notice(&mut self, failure: impl Into<Failure>) {
         let id = self.next_sequence();
-        self.notice = Some(ControllerNotice { id, message });
+        let failure = failure.into();
+        self.notice = Some(ControllerNotice { id, failure });
     }
 }
 

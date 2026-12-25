@@ -1,7 +1,7 @@
 import { ConfirmState } from './confirm.svelte';
 import { DEFAULT_CONFIG, DEFAULT_UPDATE_STATUS } from './defaults';
 import { HistoryState } from './history.svelte';
-import { translated, type PackPart } from './packs';
+import type { PackPart } from './packs';
 import { readableRuntimeError } from '../core/errors.js';
 import { currentLocale, setLocale, t } from '../core/locale.svelte';
 import { languageName } from '../core/languages.js';
@@ -24,7 +24,7 @@ import {
     subscribeController,
 } from '../core/runtime.js';
 import type { AutostartStatus } from '../core/runtime.js';
-import { ROUTE_IDS } from './types';
+import { noFailure, ROUTE_IDS } from './types';
 import type {
     AppConfig,
     ConnectionVerdict,
@@ -48,8 +48,8 @@ const emptyDrafts = (): Record<RouteId, TranscriptDraft> => ({
 });
 
 const emptyRouteStates = (): Record<RouteId, RouteRuntimeState> => ({
-    system: { state: 'stopped', error: '' },
-    microphone: { state: 'stopped', error: '' },
+    system: { state: 'stopped', error: noFailure() },
+    microphone: { state: 'stopped', error: noFailure() },
 });
 
 export class AppState {
@@ -57,8 +57,6 @@ export class AppState {
     credentials = $state<MaskedKeys>({});
     readyEngines = $state<Record<string, boolean>>({});
     assets = $state.raw<Record<string, EngineAssets>>({});
-    /** Packs the user asked to remove, as `engine language`, until their translation is gone. */
-    private leaving = new Set<string>();
     private assetsSeen = '';
     loading = $state(true);
     autostartStatus = $state<AutostartStatus>('disabled');
@@ -164,19 +162,6 @@ export class AppState {
     async setView(view: MainView) {
         this.view = view;
         if (view === 'history') await this.history.load();
-    }
-
-    async startTranslation() {
-        await sendControllerAction({ type: 'translation', command: 'start' });
-    }
-
-    async togglePause() {
-        const command = this.translationState === 'paused' ? 'resume' : 'pause';
-        await sendControllerAction({ type: 'translation', command });
-    }
-
-    async stopTranslation() {
-        await sendControllerAction({ type: 'translation', command: 'stop' });
     }
 
     async toggleOverlay() {
@@ -307,30 +292,8 @@ export class AppState {
         }
     }
 
-    private removeAsset(engine: string, language: string) {
-        this.dispatch({ type: 'removeAsset', engine, language });
-    }
-
-    /**
-     * Removes what the app holds of a pack. Its translation is the system's, which only
-     * the user can remove there, so the pack stays whole until that is gone: someone who
-     * changes their mind in System Settings keeps a pack that works.
-     */
     removePack(engine: string, language: string) {
-        const status = this.assets[engine]?.status;
-        if (status && translated(status, language)) this.leaving.add(`${engine} ${language}`);
-        else this.removeAsset(engine, language);
-    }
-
-    private finishRemovals() {
-        if (this.translationActive) return;
-        for (const pack of this.leaving) {
-            const [engine, language] = pack.split(' ');
-            const status = this.assets[engine]?.status;
-            if (!status || translated(status, language)) continue;
-            this.leaving.delete(pack);
-            if (status.reserved.includes(language)) this.removeAsset(engine, language);
-        }
+        this.dispatch({ type: 'removePack', engine, language });
     }
 
     cancelAsset(engine: string, language: string) {
@@ -404,7 +367,6 @@ export class AppState {
             this.assetsSeen = assets;
             this.assets = snapshot.assets;
         }
-        this.finishRemovals();
         for (const routeId of ROUTE_IDS) {
             const route = snapshot.routes[routeId];
             this.config.routes[routeId] = structuredClone(route.config);
@@ -423,7 +385,7 @@ export class AppState {
         const notice = snapshot.notice;
         if (notice && notice.id !== this.lastNoticeId) {
             this.lastNoticeId = notice.id;
-            this.notify(this.readableError(notice.message), true);
+            this.notify(this.readableError(notice), true);
         }
     }
 

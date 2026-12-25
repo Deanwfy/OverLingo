@@ -317,7 +317,7 @@ fn handle_server_event(text: &str, events: &Events, segments: &mut Segments) -> 
             events.emit(Event::Error(if message.is_empty() {
                 "OpenAI returned an unknown error".into()
             } else {
-                message
+                message.into()
             }));
         }
         _ => {}

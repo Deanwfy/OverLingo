@@ -3,7 +3,7 @@
 
 use super::{dismiss, link, spawn, EXITED};
 use crate::diagnostics::field;
-use crate::providers::SessionLog;
+use crate::providers::{Failure, SessionLog};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -34,8 +34,8 @@ pub struct Status {
     pub pairs: Vec<(String, String)>,
 }
 
-/// What an engine that ended in good order, still owing its answer, fails with.
-const LEFT: &str = "engine left";
+/// The code an engine that ended in good order, still owing its answer, fails under.
+const LEFT: &str = "engineLeft";
 
 /// Sends `request` and returns the answer of type `answer`, handing every message before
 /// it to `earlier`. `idle` is the longest the engine may stay silent.
@@ -46,7 +46,7 @@ async fn ask(
     answer: &str,
     idle: Duration,
     mut earlier: impl FnMut(&str, &Value),
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let log = SessionLog(scope.into());
     let mut child = spawn(binary, &log)?;
     let mut link = link(&mut child);
@@ -55,7 +55,7 @@ async fn ask(
         link.control(request).await?;
         loop {
             let Ok(next) = timeout(idle, link.next(&log)).await else {
-                return Err(format!("engine sent no {answer} in time"));
+                return Err(format!("engine sent no {answer} in time").into());
             };
             let (kind, message) = next?;
             if kind == answer {
@@ -64,14 +64,14 @@ async fn ask(
             earlier(&kind, &message);
         }
     };
-    let result = asked.await;
+    let result: Result<Value, Failure> = asked.await;
     let orderly = dismiss(child, link, &log).await;
     let result = match result {
-        Err(error) if error == EXITED && orderly => Err(LEFT.to_owned()),
+        Err(error) if error.is(EXITED) && orderly => Err(Failure::coded(LEFT, error.message)),
         other => other,
     };
     if let Err(error) = &result {
-        log.log(format!("failed error={}", field(error)));
+        log.log(format!("failed error={}", field(&error.to_string())));
     }
     result
 }
@@ -82,7 +82,7 @@ const STATUS_LIMIT: Duration = Duration::from_secs(10);
 /// An install reports its progress twice a second, so this much silence means it hung.
 const INSTALL_IDLE_LIMIT: Duration = Duration::from_secs(30);
 
-pub async fn status(binary: &Path, languages: &[String]) -> Result<Status, String> {
+pub async fn status(binary: &Path, languages: &[String]) -> Result<Status, Failure> {
     let request = json!({ "type": "status", "languages": languages });
     let answer = ask(
         binary,
@@ -93,7 +93,7 @@ pub async fn status(binary: &Path, languages: &[String]) -> Result<Status, Strin
         quiet,
     )
     .await?;
-    serde_json::from_value(answer).map_err(|error| format!("engine status: {error}"))
+    serde_json::from_value(answer).map_err(|error| format!("engine status: {error}").into())
 }
 
 /// Installs the recognition asset of `language`, reporting its progress as a fraction. The
@@ -104,7 +104,7 @@ pub async fn install(
     language: &str,
     keep: &[String],
     mut progress: impl FnMut(f64),
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let request = json!({ "type": "install", "languages": [language], "keep": keep });
     let report = |kind: &str, message: &Value| {
         if let (true, Some(fraction)) = (kind == "progress", message["fraction"].as_f64()) {
@@ -125,7 +125,7 @@ pub async fn install(
 
 /// Gives up the app's hold on the recognition asset of `language`. The system removes an
 /// asset nobody else holds, in its own time.
-pub async fn release(binary: &Path, language: &str) -> Result<(), String> {
+pub async fn release(binary: &Path, language: &str) -> Result<(), Failure> {
     let request = json!({ "type": "release", "languages": [language] });
     ask(
         binary,
@@ -149,7 +149,7 @@ async fn request_translation(
     binary: &Path,
     (source, target): (&str, Option<&str>),
     window: Option<(&str, &str)>,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let (title, prompt) = window.unwrap_or_default();
     let request = json!({
         "type": "download",
@@ -173,13 +173,13 @@ async fn request_translation(
 /// Has the engine ask the system to download a translation language, in a window with this
 /// title and prompt, and returns when the system is done with it. The system picks what
 /// to pair the language with.
-pub async fn download(binary: &Path, language: &str, window: (&str, &str)) -> Result<(), String> {
+pub async fn download(binary: &Path, language: &str, window: (&str, &str)) -> Result<(), Failure> {
     match request_translation(binary, (language, None), Some(window)).await {
         Ok(_) => Ok(()),
         // The system's sheet can take the window's process with it, in good order and
         // without a word: its link to System Settings does. Closing says nothing either.
-        Err(error) if error == LEFT => Ok(()),
-        Err(error) if error == EXITED => Err(format!("downloadWindowLost: {error}")),
+        Err(error) if error.is(LEFT) => Ok(()),
+        Err(error) if error.is(EXITED) => Err(Failure::coded("downloadWindowLost", error.message)),
         Err(error) => Err(error),
     }
 }
@@ -187,7 +187,7 @@ pub async fn download(binary: &Path, language: &str, window: (&str, &str)) -> Re
 /// Whether the system would offer to download `source` for translating into `target`. It
 /// does not for a language that is installed or on its way, and that is the only sign of
 /// a download in progress it gives. Nothing is shown either way.
-pub async fn offered(binary: &Path, pair: (&str, Option<&str>)) -> Result<bool, String> {
+pub async fn offered(binary: &Path, pair: (&str, Option<&str>)) -> Result<bool, Failure> {
     let closed = request_translation(binary, pair, None).await?;
     closed["prompted"]
         .as_bool()
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(found.pairs, [("en".into(), "zh".into())]);
 
         let missing = status(Path::new("/nonexistent/engine"), &[]).await;
-        assert!(missing.unwrap_err().starts_with("engineUnavailable"));
+        assert!(missing.unwrap_err().is("engineUnavailable"));
     }
 
     /// A language the system does not offer to download is installed or on its way.
@@ -264,6 +264,6 @@ mod tests {
         assert_eq!(download(&left.0, "de", ("", "")).await, Ok(()));
         assert!(offered(&left.0, ("de", None)).await.is_err());
         let lost = download(&killed.0, "de", ("", "")).await;
-        assert!(lost.unwrap_err().starts_with("downloadWindowLost"));
+        assert!(lost.unwrap_err().is("downloadWindowLost"));
     }
 }

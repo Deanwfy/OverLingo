@@ -1,6 +1,6 @@
 use crate::app_config::{AppConfig, RouteConfig};
 use crate::credentials::CredentialState;
-use crate::providers::{Events, ProviderState};
+use crate::providers::{Events, Failure, ProviderState};
 use tauri::{AppHandle, Manager};
 
 pub(super) use crate::providers::{Event, FragmentKind};
@@ -14,7 +14,7 @@ pub(super) fn start(
     config: &AppConfig,
     route: &RouteConfig,
     on_event: impl Fn(Event) + Send + Sync + 'static,
-) -> Result<Handle, String> {
+) -> Result<Handle, Failure> {
     let credentials = app
         .state::<CredentialState>()
         .0

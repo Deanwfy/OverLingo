@@ -1,5 +1,6 @@
 import { DEFAULT_CONFIG } from '../../app/defaults';
-import { ROUTE_IDS } from '../../app/types';
+import { translated } from '../../app/packs';
+import { noFailure, ROUTE_IDS } from '../../app/types';
 import type {
     AppConfig,
     ControllerAction,
@@ -91,7 +92,7 @@ export async function sendControllerAction(request: ControllerAction) {
         case 'retryRoute': {
             const route = state.routes[request.routeId];
             route.state = 'connecting';
-            route.error = '';
+            route.error = noFailure();
             break;
         }
         case 'routeSettings': {
@@ -121,9 +122,14 @@ export async function sendControllerAction(request: ControllerAction) {
         case 'installAsset':
             install(state.assets[request.engine], request.language, assetsChanged);
             return;
-        case 'removeAsset':
-            remove(state.assets[request.engine], request.language, assetsChanged);
+        case 'removePack': {
+            // As in the backend, a pack waits for its translation to leave the system first.
+            const { status } = state.assets[request.engine];
+            if (!status || !translated(status, request.language)) {
+                remove(state.assets[request.engine], request.language, assetsChanged);
+            }
             return;
+        }
         case 'cancelAsset':
             cancel(state.assets[request.engine], request.language, assetsChanged);
             return;
@@ -181,7 +187,7 @@ function snapshot(): PreviewState {
     const route = (routeId: RouteId): PreviewRoute => ({
         config: structuredClone(config.routes[routeId]),
         state: 'stopped',
-        error: '',
+        error: noFailure(),
         needs: [],
         turns: [],
         draft: { original: '', translation: '' },
@@ -216,12 +222,16 @@ function snapshot(): PreviewState {
 
 let refusals = 0;
 
+function haltDemo() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    demoRun += 1;
+}
+
 function setTranslation(command: Command) {
     const state = snapshot();
     if (command === 'stop' || command === 'pause') {
-        timers.forEach(clearTimeout);
-        timers = [];
-        demoRun += 1;
+        haltDemo();
         state.translationState = command === 'pause' ? 'paused' : 'stopped';
         if (command === 'stop') {
             if (Object.values(state.routes).some(route => route.turns.length > 0)) announceRecord(true);
@@ -253,7 +263,10 @@ function setTranslation(command: Command) {
             const failing: PreviewRoute | undefined = state.routes[demoFailure() as RouteId];
             if (failing) {
                 failing.state = 'failed';
-                failing.error = 'Arrearage: Access denied, please make sure your account is in good standing.';
+                failing.error = {
+                    code: null,
+                    message: 'Arrearage: Access denied, please make sure your account is in good standing.',
+                };
             }
             broadcast();
         }, 180));

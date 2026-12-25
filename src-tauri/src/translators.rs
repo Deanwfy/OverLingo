@@ -4,7 +4,7 @@ use crate::providers::openai_realtime::{self, OpenAiRealtimeConfig};
 use crate::providers::process::{self, ProcessConfig, Status};
 use crate::providers::qwen_realtime::{self, QwenRealtimeConfig};
 use crate::providers::soniox_realtime::{self, SonioxRealtimeConfig};
-use crate::providers::{apple, Events, Probe, ProviderState};
+use crate::providers::{apple, Events, Failure, Probe, ProviderState};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,7 +35,7 @@ struct Engine {
     fingerprint: fn(&AppConfig) -> String,
     /// Whether what it needs beyond an API key is in place.
     set_up: fn(&AppConfig, &Machine) -> bool,
-    open: fn(StartRequest, Events, &ProviderState) -> Result<u64, String>,
+    open: fn(StartRequest, Events, &ProviderState) -> Result<u64, Failure>,
     /// Whether this provider can drive a model tagged with the given catalog protocol.
     speaks: fn(Option<&str>) -> bool,
     /// How to test its key, dialling the given model.
@@ -104,6 +104,7 @@ const ENGINES: &[Engine] = &[
                 events,
                 state,
             )
+            .map_err(Failure::from)
         },
         speaks: |protocol| qwen_realtime::Protocol::parse(protocol).is_ok(),
         probe: |config, model| {
@@ -126,6 +127,7 @@ const ENGINES: &[Engine] = &[
                 events,
                 state,
             )
+            .map_err(Failure::from)
         },
         speaks: |protocol| protocol.is_none(),
         probe: |_, model| Ok(soniox_realtime::probe(model)),
@@ -145,6 +147,7 @@ const ENGINES: &[Engine] = &[
                 events,
                 state,
             )
+            .map_err(Failure::from)
         },
         speaks: |protocol| protocol.is_none(),
         probe: |_, model| Ok(openai_realtime::probe(model)),
@@ -381,13 +384,13 @@ pub(crate) fn open_session(
     credentials: &CredentialStore,
     events: Events,
     state: &ProviderState,
-) -> Result<u64, String> {
+) -> Result<u64, Failure> {
     let Some(entry) = engine(&route.engine) else {
-        return Err(format!("Unsupported translator: {}", route.engine));
+        return Err(format!("Unsupported translator: {}", route.engine).into());
     };
     let protocol = translator(&route.model).and_then(|model| model.protocol.as_deref());
     if !(entry.speaks)(protocol) {
-        return Err(format!("Unsupported protocol for {}", route.model));
+        return Err(format!("Unsupported protocol for {}", route.model).into());
     }
     let request = StartRequest {
         config,

@@ -6,6 +6,7 @@ pub mod qwen_realtime;
 pub mod soniox_realtime;
 
 use futures_util::{SinkExt, Stream, StreamExt};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -224,7 +225,7 @@ pub enum Event {
         text: String,
         final_fragment: bool,
     },
-    Error(String),
+    Error(Failure),
     Closed(String),
 }
 
@@ -361,6 +362,52 @@ impl Connection for Channels {
     }
 }
 
+/// Why an engine failed, in its own words, under a code where the app acts on the cause
+/// or has words of its own for it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Failure {
+    pub code: Option<String>,
+    pub message: String,
+}
+
+impl Failure {
+    pub fn coded(code: &str, message: impl Into<String>) -> Self {
+        Failure {
+            code: Some(code.into()),
+            message: message.into(),
+        }
+    }
+
+    pub fn is(&self, code: &str) -> bool {
+        self.code.as_deref() == Some(code)
+    }
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure {
+            code: None,
+            message,
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+/// As the logs have it.
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.code {
+            Some(code) => write!(f, "{code}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
 fn redact(message: String, secrets: &[String]) -> String {
     secrets
         .iter()
@@ -389,7 +436,7 @@ impl ProviderState {
     /// hears `Closed` last, preceded by the error if there was one, and no later than
     /// `STOP_LIMIT` after a stop. Any of `secrets` the error echoes is masked before it is
     /// logged or shown.
-    pub fn start<F>(
+    pub fn start<F, E>(
         &self,
         provider: &'static str,
         details: String,
@@ -399,7 +446,8 @@ impl ProviderState {
         run: impl FnOnce(SessionLog, Events) -> F + Send + 'static,
     ) -> u64
     where
-        F: Future<Output = Result<(), String>> + Send,
+        F: Future<Output = Result<(), E>> + Send,
+        E: Into<Failure>,
     {
         let id = {
             let mut next = self.next_id.lock().unwrap();
@@ -430,10 +478,11 @@ impl ProviderState {
                 }
             };
             if let Err(error) = result {
-                let error = redact(error, &secrets);
+                let mut error = error.into();
+                error.message = redact(error.message, &secrets);
                 log.log(format!(
                     "failed error={}",
-                    crate::diagnostics::field(&error)
+                    crate::diagnostics::field(&error.to_string())
                 ));
                 events.emit(Event::Error(error));
             }
@@ -550,7 +599,7 @@ mod tests {
             }
         });
         let id = state.start("test", String::new(), Vec::new(), Deaf, events, |_, _| {
-            futures_util::future::pending()
+            futures_util::future::pending::<Result<(), String>>()
         });
         tokio::time::sleep(STOP_LIMIT * 2).await;
         assert!(closed.try_recv().is_err());

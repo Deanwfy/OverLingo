@@ -5,7 +5,7 @@ use super::transcript::TranscriptTurn;
 use super::{Action, ControllerActor, MICROPHONE_ROUTE, ROUTE_IDS};
 use crate::audio::capture::{AudioSink, AudioState, CaptureRequest};
 use crate::diagnostics;
-use crate::providers::process;
+use crate::providers::{process, Failure};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,7 +37,7 @@ impl ControllerActor {
                 route.config = config;
                 route.provider_key = provider_key;
                 route.capture_key = capture_key;
-                route.error.clear();
+                route.error = Failure::default();
             }
             None => {
                 self.routes.insert(
@@ -170,9 +170,7 @@ impl ControllerActor {
             return;
         };
         if route.state == RouteState::Failed {
-            route.reconnect_attempt = 0;
-            route.state = RouteState::Connecting;
-            self.open_route(route_id);
+            self.revive_route(route_id);
             return;
         }
         let provider_changed = route.provider_key != provider_key;
@@ -291,7 +289,9 @@ impl ControllerActor {
         let outcome = match &event {
             ProviderEvent::Fragment { .. } => None,
             ProviderEvent::Ready => Some("ready".to_string()),
-            ProviderEvent::Error(message) => Some(format!("error {}", diagnostics::field(message))),
+            ProviderEvent::Error(error) => {
+                Some(format!("error {}", diagnostics::field(&error.to_string())))
+            }
             ProviderEvent::Closed(message) => {
                 Some(format!("closed {}", diagnostics::field(message)))
             }
@@ -321,12 +321,12 @@ impl ControllerActor {
                 final_fragment,
             } if !pending => self.push_fragment(route_id, token, kind, text, final_fragment),
             ProviderEvent::Fragment { .. } => {}
-            ProviderEvent::Error(message) | ProviderEvent::Closed(message) if pending => {
-                self.fail_pending(route_id, token, message)
+            ProviderEvent::Error(error) if pending => self.fail_pending(route_id, token, error),
+            ProviderEvent::Closed(message) if pending => {
+                self.fail_pending(route_id, token, message.into())
             }
-            ProviderEvent::Error(message) | ProviderEvent::Closed(message) => {
-                self.tear_down_route(route_id, message)
-            }
+            ProviderEvent::Error(error) => self.tear_down_route(route_id, error),
+            ProviderEvent::Closed(message) => self.tear_down_route(route_id, message.into()),
         }
     }
 
@@ -339,7 +339,7 @@ impl ControllerActor {
         };
         session.ready = true;
         let handle = session.handle;
-        route.error.clear();
+        route.error = Failure::default();
         route.bridge.attach(&self.app, handle);
         self.refresh_route_state(route_id);
         self.sync_translation_state();
@@ -360,7 +360,7 @@ impl ControllerActor {
         let outputs = route.close_transcript();
         route.reconfiguring = false;
         route.reconnect_attempt = 0;
-        route.error.clear();
+        route.error = Failure::default();
         if let Some(retired) = retired {
             provider::stop(&self.app, retired.handle);
         }
@@ -373,7 +373,7 @@ impl ControllerActor {
 
     /// The replacement session never came up. Drop it and fail the route so the normal
     /// backoff path rebuilds it with the current settings.
-    fn fail_pending(&mut self, route_id: &str, token: u64, error: String) {
+    fn fail_pending(&mut self, route_id: &str, token: u64, error: Failure) {
         let Some(route) = self.routes.get_mut(route_id) else {
             return;
         };
@@ -488,7 +488,7 @@ impl ControllerActor {
             }
             Err(error) => {
                 route.capture = None;
-                self.tear_down_route(route_id, error);
+                self.tear_down_route(route_id, error.into());
             }
         }
     }
@@ -500,12 +500,12 @@ impl ControllerActor {
             return;
         }
         self.stop_capture(route_id);
-        self.tear_down_route(route_id, error);
+        self.tear_down_route(route_id, error.into());
     }
 
     /// Drops every session on the route and either schedules a retry or gives up. The
     /// capture stream stays up so a reconnect costs only the websocket handshake.
-    fn tear_down_route(&mut self, route_id: &str, error: String) {
+    fn tear_down_route(&mut self, route_id: &str, error: Failure) {
         if matches!(
             self.translation_state,
             TranslationState::Stopped | TranslationState::Paused
@@ -535,7 +535,7 @@ impl ControllerActor {
             format!(
                 "torn_down route={route_id} attempt={} retrying={retrying} error={}",
                 route.reconnect_attempt,
-                diagnostics::field(&error)
+                diagnostics::field(&error.to_string())
             ),
         );
         for handle in retired {
@@ -578,9 +578,16 @@ impl ControllerActor {
         if route.state != RouteState::Failed {
             return;
         }
-        route.reconnect_attempt = 0;
-        route.state = RouteState::Connecting;
         self.notice = None;
+        self.revive_route(route_id);
+    }
+
+    /// Opens a route that had given up, with its attempts to spend again.
+    fn revive_route(&mut self, route_id: &str) {
+        if let Some(route) = self.routes.get_mut(route_id) {
+            route.reconnect_attempt = 0;
+            route.state = RouteState::Connecting;
+        }
         self.open_route(route_id);
     }
 

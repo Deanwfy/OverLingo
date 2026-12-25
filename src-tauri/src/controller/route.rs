@@ -2,6 +2,7 @@ use super::provider::{self, Handle as ProviderHandle};
 use super::state::RouteState;
 use super::transcript::{TranscriptTurn, TurnAssembler};
 use crate::app_config::{AppConfig, RouteConfig};
+use crate::providers::Failure;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
@@ -155,7 +156,7 @@ pub(super) struct ActiveRoute {
     pub(super) provider_key: ProviderKey,
     pub(super) capture_key: CaptureKey,
     pub(super) state: RouteState,
-    pub(super) error: String,
+    pub(super) error: Failure,
     /// The session that owns the transcript stream.
     pub(super) provider: Option<Session>,
     /// A session being dialled while the current one keeps running.
@@ -182,7 +183,7 @@ impl ActiveRoute {
             provider_key,
             capture_key,
             state: RouteState::Connecting,
-            error: String::new(),
+            error: Failure::default(),
             provider: None,
             pending: None,
             capture: None,

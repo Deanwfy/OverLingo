@@ -206,7 +206,7 @@ fn handle_server_message(text: &str, events: &Events, segments: &mut Segments) -
         return false;
     };
     if let Some(error) = server_error(&value) {
-        events.emit(Event::Error(error));
+        events.emit(Event::Error(error.into()));
         return true;
     }
     // Soniox's answer to the end of the audio, after the last tokens it had to give.

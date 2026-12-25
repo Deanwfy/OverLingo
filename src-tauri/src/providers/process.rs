@@ -5,11 +5,12 @@
 mod assets;
 
 use super::cascade::{Cascade, Cuts, Out};
-use super::{Channels, Event, Events, ProviderState, SessionLog, DRAIN_LIMIT};
+use super::{Channels, Event, Events, Failure, ProviderState, SessionLog, DRAIN_LIMIT};
 use crate::audio::TARGET_SAMPLE_RATE;
 use crate::diagnostics::field;
 pub use assets::{download, install, offered, release, status, Asset, Status};
 use serde_json::{json, Value};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -54,31 +55,34 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Link<W, R> {
         }
     }
 
-    async fn frame(&mut self, kind: u8, payload: &[u8]) -> Result<(), String> {
+    async fn frame(&mut self, kind: u8, payload: &[u8]) -> Result<(), Failure> {
         let [a, b, c, d] = (payload.len() as u32).to_le_bytes();
         let sent = async {
             self.input.write_all(&[kind, a, b, c, d]).await?;
             self.input.write_all(payload).await?;
             self.input.flush().await
         };
-        sent.await
-            .map_err(|error| format!("engine input closed: {error}"))
+        // An engine that is gone is found by whichever pipe is tried first.
+        sent.await.map_err(|error| match error.kind() {
+            ErrorKind::BrokenPipe => exited(),
+            _ => format!("engine input closed: {error}").into(),
+        })
     }
 
-    async fn control(&mut self, message: Value) -> Result<(), String> {
+    async fn control(&mut self, message: Value) -> Result<(), Failure> {
         self.frame(CONTROL, message.to_string().as_bytes()).await
     }
 
-    /// The next message and its type. An `error` message fails with its notice code in
-    /// front; a line that is no message is skipped, since a library may print anything.
-    async fn next(&mut self, log: &SessionLog) -> Result<(String, Value), String> {
+    /// The next message and its type. An `error` message fails under its code; a line that
+    /// is no message is skipped, since a library may print anything.
+    async fn next(&mut self, log: &SessionLog) -> Result<(String, Value), Failure> {
         loop {
             let line = self
                 .output
                 .next_line()
                 .await
                 .map_err(|error| format!("engine output: {error}"))?
-                .ok_or(EXITED)?;
+                .ok_or_else(exited)?;
             let message = serde_json::from_str::<Value>(&line).ok();
             let kind = message
                 .as_ref()
@@ -90,7 +94,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Link<W, R> {
             };
             if kind == "error" {
                 let text = |name: &str| message[name].as_str().unwrap_or_default().to_owned();
-                return Err(format!("{}: {}", text("code"), text("message")));
+                return Err(Failure::coded(&text("code"), text("message")));
             }
             return Ok((kind, message));
         }
@@ -102,7 +106,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Link<W, R> {
         wanted: &str,
         limit: Duration,
         log: &SessionLog,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, Failure> {
         let found = async {
             loop {
                 let (kind, message) = self.next(log).await?;
@@ -113,17 +117,17 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Link<W, R> {
         };
         timeout(limit, found)
             .await
-            .unwrap_or_else(|_| Err(format!("engine sent no {wanted} in time")))
+            .unwrap_or_else(|_| Err(format!("engine sent no {wanted} in time").into()))
     }
 
-    async fn greet(&mut self, log: &SessionLog) -> Result<(), String> {
+    async fn greet(&mut self, log: &SessionLog) -> Result<(), Failure> {
         self.control(json!({ "type": "hello", "protocol": PROTOCOL }))
             .await?;
         self.expect("hello", HELLO_LIMIT, log).await.map(drop)
     }
 
     /// Carries out what the cascade asked for.
-    async fn act(&mut self, wanted: Vec<Out>, events: &Events) -> Result<(), String> {
+    async fn act(&mut self, wanted: Vec<Out>, events: &Events) -> Result<(), Failure> {
         for out in wanted {
             match out {
                 Out::Cut => self.control(json!({ "type": "cut" })).await?,
@@ -165,7 +169,7 @@ async fn converse<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(
     mut audio_rx: mpsc::UnboundedReceiver<Vec<u8>>,
     mut stop_rx: mpsc::UnboundedReceiver<()>,
     events: &Events,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let opening = async {
         link.greet(log).await?;
         link.control(json!({
@@ -183,7 +187,7 @@ async fn converse<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(
     let cuts = match ready["cuts"].as_str() {
         Some("never") => Cuts::Never,
         Some("pauses") => Cuts::Pauses,
-        other => return Err(format!("engine named an unknown cut rule: {other:?}")),
+        other => return Err(format!("engine named an unknown cut rule: {other:?}").into()),
     };
     log.log(format!("ready cuts={cuts:?}"));
     events.emit(Event::Ready);
@@ -240,14 +244,14 @@ async fn converse<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(
     })
 }
 
-fn spawn(binary: &Path, log: &SessionLog) -> Result<Child, String> {
+fn spawn(binary: &Path, log: &SessionLog) -> Result<Child, Failure> {
     let mut child = Command::new(binary)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| format!("engineUnavailable: {error}"))?;
+        .map_err(|error| Failure::coded("engineUnavailable", error.to_string()))?;
     if let Some(stderr) = child.stderr.take() {
         let log = log.clone();
         tokio::spawn(async move {
@@ -316,18 +320,22 @@ pub fn start_session(
 
 /// Whether an error is one another attempt would only repeat: the engine cannot run
 /// here, or lacks what the languages need.
-pub(crate) fn lasting(error: &str) -> bool {
+pub(crate) fn lasting(error: &Failure) -> bool {
     [
         "engineUnavailable",
         "languagePackMissing",
         "unsupportedLanguage",
     ]
     .iter()
-    .any(|code| error.starts_with(code))
+    .any(|code| error.is(code))
 }
 
-/// What reading from an engine that is gone fails with.
-const EXITED: &str = "engine exited";
+/// The code an engine that is gone fails under.
+const EXITED: &str = "engineExited";
+
+fn exited() -> Failure {
+    Failure::coded(EXITED, "engine exited")
+}
 
 #[cfg(test)]
 mod tests {
@@ -391,7 +399,7 @@ mod tests {
         stop: mpsc::UnboundedSender<()>,
         fragments: super::super::Collected,
         ready: mpsc::UnboundedReceiver<()>,
-        session: JoinHandle<Result<(), String>>,
+        session: JoinHandle<Result<(), Failure>>,
     }
 
     fn session() -> (App, Engine) {
@@ -504,7 +512,7 @@ mod tests {
         let (app, mut engine) = session();
         engine.open("never").await;
         drop(engine);
-        assert_eq!(app.session.await.unwrap(), Err("engine exited".into()));
+        assert_eq!(app.session.await.unwrap(), Err(exited()));
     }
 
     #[tokio::test]
@@ -518,7 +526,7 @@ mod tests {
             .await;
         assert_eq!(
             app.session.await.unwrap(),
-            Err("languagePackMissing: zh".into())
+            Err(Failure::coded("languagePackMissing", "zh"))
         );
     }
 
