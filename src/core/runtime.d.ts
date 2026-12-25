@@ -1,4 +1,4 @@
-import type { Commands, ControllerAction, ControllerSnapshot, MainView, OverlayPanel, PacksWanted, UpdateStatus } from '../app/types';
+import type { Commands, ControllerAction, ControllerSnapshot, MainView, OverlayPanel, PacksWanted, PanelShown, UpdateStatus } from '../app/types';
 
 export function invoke<K extends keyof Commands>(
     command: K,
@@ -19,8 +19,10 @@ export function onOverlayPointerAt(
 ): Promise<() => void>;
 export function setOverlayInteractiveHeight(height: number): Promise<void>;
 export function setOverlayPanel(panel: OverlayPanel | null): Promise<void>;
-export function overlayPanelDrawn(drawn: { panel: OverlayPanel; width: number; height: number }): Promise<void>;
-export function overlayPanelPainted(): Promise<void>;
+export function overlayPanelDrawn(
+    drawn: { panel: OverlayPanel; width: number; height: number },
+): Promise<PanelShown | null>;
+export function overlayPanelPainted(generation: number): Promise<void>;
 export function setOverlayChromeSize(size: { width: number; height: number }): Promise<void>;
 export function dragOverlay(begin: boolean, edge?: string | null): Promise<void>;
 export function onOverlayPanel(handler: (panel: OverlayPanel | null) => void): Promise<() => void>;

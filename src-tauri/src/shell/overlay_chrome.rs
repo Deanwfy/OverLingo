@@ -50,7 +50,38 @@ pub enum Panel {
 /// CSS pixels.
 static SIZES: Mutex<[(f64, f64); 2]> = Mutex::new([(0.0, 0.0); 2]);
 /// The panel asked for. Its window shows a moment later, once the webview has drawn it.
-static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
+static PANEL: Mutex<Asked> = Mutex::new(Asked {
+    panel: None,
+    generation: 0,
+});
+
+struct Asked {
+    panel: Option<Panel>,
+    /// Goes up with every change, so what was put off for an earlier one can tell it is stale.
+    generation: u64,
+}
+
+impl Asked {
+    /// The new generation, when asking for `panel` is a change.
+    fn ask(&mut self, panel: Option<Panel>) -> Option<u64> {
+        if self.panel == panel {
+            return None;
+        }
+        self.panel = panel;
+        self.generation += 1;
+        Some(self.generation)
+    }
+}
+
+/// What the panel webview hears of its showing.
+#[derive(Serialize)]
+pub struct Shown {
+    /// For want of room above the toolbar: the webview opens the panel from that side.
+    below: bool,
+    /// Handed back with `overlay_panel_painted`.
+    generation: u64,
+}
+
 /// How long a panel that was shown may wait, unseen, for `overlay_panel_painted`.
 const PAINT_LIMIT: std::time::Duration = std::time::Duration::from_millis(250);
 /// The panel's exit in chrome.css (`panel-out`).
@@ -128,11 +159,14 @@ pub fn create(app: &AppHandle, overlay: &WebviewWindow) -> tauri::Result<[Webvie
 }
 
 pub fn panel_open() -> bool {
-    asked_panel().is_some()
+    PANEL.lock().is_ok_and(|asked| asked.panel.is_some())
 }
 
-fn asked_panel() -> Option<Panel> {
-    PANEL.lock().ok().and_then(|panel| *panel)
+/// Whether nothing else has been asked for since.
+fn stands(generation: u64) -> bool {
+    PANEL
+        .lock()
+        .is_ok_and(|asked| asked.generation == generation)
 }
 
 pub fn announce_record(app: &AppHandle, saved: bool) {
@@ -166,35 +200,43 @@ pub fn set_overlay_chrome_size(window: WebviewWindow, width: f64, height: f64) {
 /// still holds the last panel's content and frame when a new one is asked for. Shown,
 /// but not yet seen: a hidden webview paints nothing, so its window comes back with the
 /// picture it was put away with, and stays transparent until `overlay_panel_painted`.
+/// Nothing is shown, and nothing answered, for a panel no longer asked for.
 #[tauri::command]
-pub fn overlay_panel_drawn(app: AppHandle, panel: Panel, width: f64, height: f64) {
+pub fn overlay_panel_drawn(app: AppHandle, panel: Panel, width: f64, height: f64) -> Option<Shown> {
     if let Ok(mut sizes) = SIZES.lock() {
         sizes[1] = (width, height);
     }
-    if asked_panel() != Some(panel) {
-        return;
-    }
+    let generation = match PANEL.lock() {
+        Ok(asked) if asked.panel == Some(panel) => asked.generation,
+        _ => return None,
+    };
+    let below = place_all(&app, true);
     if let Some(window) = app.get_webview_window(PANEL_LABEL) {
-        place_all(&app, true);
         set_alpha(&window, 0.0);
         show_over_box(&app, &window);
         attach(&app, &window);
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(PAINT_LIMIT).await;
-            unveil_panel(&app);
+            unveil_panel(&app, generation);
         });
     }
     super::overlay_pointer::update(&app);
+    Some(Shown { below, generation })
 }
 
 /// The panel webview has painted what it reported drawn, its window being on screen.
 #[tauri::command]
-pub fn overlay_panel_painted(app: AppHandle) {
-    unveil_panel(&app);
+pub fn overlay_panel_painted(app: AppHandle, generation: u64) {
+    unveil_panel(&app, generation);
 }
 
-fn unveil_panel(app: &AppHandle) {
+/// Only in the generation it was shown for: a late report or time limit would light up
+/// a panel on its way out, or the next one before it is painted.
+fn unveil_panel(app: &AppHandle, generation: u64) {
+    if !stands(generation) {
+        return;
+    }
     if let Some(window) = app.get_webview_window(PANEL_LABEL) {
         set_alpha(&window, 1.0);
     }
@@ -219,17 +261,15 @@ fn set_alpha(_window: &WebviewWindow, _alpha: f64) {}
 /// Both windows learn about it through the same event, so the toolbar's buttons and the
 /// panel agree whoever asked. Another panel hides the window until `overlay_panel_drawn`.
 pub fn set_panel(app: &AppHandle, panel: Option<Panel>) {
-    let changed = PANEL
-        .lock()
-        .is_ok_and(|mut asked| std::mem::replace(&mut *asked, panel) != panel);
-    if let Some(window) = app.get_webview_window(PANEL_LABEL).filter(|_| changed) {
+    let changed = PANEL.lock().ok().and_then(|mut asked| asked.ask(panel));
+    if let Some((window, generation)) = app.get_webview_window(PANEL_LABEL).zip(changed) {
         if panel.is_some() {
             let _ = window.hide();
         } else {
             // Closing, it is left up for its exit, unless it was asked for again meanwhile.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(CLOSE_TIME).await;
-                if !panel_open() {
+                if stands(generation) {
                     let _ = window.hide();
                 }
             });
@@ -349,12 +389,13 @@ pub fn place(app: &AppHandle) {
     place_all(app, cfg!(not(target_os = "macos")));
 }
 
-fn place_all(app: &AppHandle, move_panel: bool) {
+/// Says whether the panel's place is below the toolbar.
+fn place_all(app: &AppHandle, move_panel: bool) -> bool {
     let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) else {
-        return;
+        return false;
     };
     let Some(subtitle_box) = bounds(&overlay) else {
-        return;
+        return false;
     };
     let sizes = SIZES.lock().map(|sizes| *sizes).unwrap_or_default();
     let work_area = overlay
@@ -391,6 +432,7 @@ fn place_all(app: &AppHandle, move_panel: bool) {
         }
     }
     super::overlay_pointer::set_chrome_frames(subtitle_box, frames);
+    panel_frame.y > toolbar_frame.y
 }
 
 pub(super) fn work_area(monitor: &tauri::Monitor) -> Rect {
@@ -534,6 +576,19 @@ mod tests {
         assert_eq!((toolbar.x, toolbar.y), (377.0, 544.0));
         let high = toolbar_frame(Rect { y: 10.0, ..BOX }, TOOLBAR);
         assert_eq!(high.y, -46.0);
+    }
+
+    #[test]
+    fn only_a_change_in_the_panel_asked_for_starts_a_generation() {
+        let mut asked = Asked {
+            panel: None,
+            generation: 0,
+        };
+        let opened = asked.ask(Some(Panel::Translation)).unwrap();
+        // A refused start asks for the open panel again: its unveiling must still stand.
+        assert_eq!(asked.ask(Some(Panel::Translation)), None);
+        assert_eq!(asked.generation, opened);
+        assert!(asked.ask(None).is_some_and(|closed| closed != opened));
     }
 
     #[test]

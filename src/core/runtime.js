@@ -78,14 +78,15 @@ export async function setOverlayPanel(panel) {
 }
 
 // The panel window stays hidden until it hears this, so it never shows what it held before.
+// Answers with nothing when that panel is no longer the one asked for.
 export async function overlayPanelDrawn({ panel, width, height }) {
-    if (native) await invokeNative('overlay_panel_drawn', { panel, width, height });
+    return native ? invokeNative('overlay_panel_drawn', { panel, width, height }) : { below: false, generation: 0 };
 }
 
 // The panel window is shown transparent and only made visible once this says its
 // webview has painted the panel there.
-export async function overlayPanelPainted() {
-    if (native) await invokeNative('overlay_panel_painted');
+export async function overlayPanelPainted(generation) {
+    if (native) await invokeNative('overlay_panel_painted', { generation });
 }
 
 export async function setOverlayChromeSize({ width, height }) {

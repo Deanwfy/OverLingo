@@ -10,6 +10,8 @@ export type RouteState = 'stopped' | 'connecting' | 'live' | 'reconfiguring' | '
 export type MainView = 'services' | 'history' | 'general';
 /** The two panels the subtitle toolbar opens. */
 export type OverlayPanel = 'translation' | 'settings';
+/** Where the panel's window was put, and the number its webview reports it painted with. */
+export type PanelShown = { below: boolean; generation: number };
 export type OverlayLayout = 'split' | 'merged';
 
 export interface RouteConfig {

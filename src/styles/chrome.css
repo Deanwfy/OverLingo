@@ -1,8 +1,6 @@
 @layer views {
 :root {
     color-scheme: dark;
-    /* Both windows end where their margin does, so the shadow has to fit inside it. */
-    --chrome-shadow: 0 1px 3px rgba(0, 0, 0, .35);
 }
 
 html,
@@ -20,7 +18,8 @@ body {
     width: max-content;
     padding: 4px 6px 8px;
     opacity: 0;
-    transform: translateY(-3px);
+    /* The toolbar rises out of the box it belongs to, and sinks back into it. */
+    transform: translateY(3px);
     transition: opacity 140ms ease, transform 140ms var(--ease);
 }
 
@@ -48,15 +47,14 @@ body {
 /* The gaps between the buttons drag the subtitles. The width never changes with the
    state, so the toolbar stays centred on the box and its buttons stay where they are. */
 .overlay-chrome nav {
-    height: 40px;
+    height: 36px;
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 6px;
+    padding: 4px;
     cursor: grab;
     border-radius: 999px;
     background: var(--panel);
-    box-shadow: var(--chrome-shadow);
 }
 
 .overlay-chrome .gap {
@@ -438,10 +436,20 @@ body {
     padding: 12px;
     border-radius: var(--radius-panel);
     background: var(--panel);
-    box-shadow: var(--chrome-shadow);
+    /* The window ends where its margin does, so the shadow has to fit inside it. */
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
     scrollbar-width: none; /* WebKit 18.2+ ignores the pseudo-element below */
     transform-origin: 50% 100%;
-    animation: panel-in 160ms var(--ease);
+    /* Held at its first frame until the window can be seen, so none of it plays unseen. */
+    animation: panel-in 160ms var(--ease) paused;
+}
+
+.overlay-chrome-shell.seen .overlay-panel {
+    animation-play-state: running;
+}
+
+.overlay-chrome-shell.below .overlay-panel {
+    transform-origin: 50% 0;
 }
 
 /* Closing: overlay_chrome.rs keeps the window up for as long as this takes. */

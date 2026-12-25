@@ -6,6 +6,7 @@
         PacksWanted,
         OverlayAction,
         OverlayPanel,
+        PanelShown,
         OverlaySettingsPatch,
         RouteConfig,
         RouteId,
@@ -43,6 +44,10 @@
     let drawn = $state<OverlayPanel>('translation');
     // Counts the openings, so each one plays the entrance again.
     let opening = $state(0);
+    // Whether the panel was opened below the toolbar, for want of room above it.
+    let below = $state(false);
+    // The opening whose window has been made visible: the entrance waits for that.
+    let seen = $state(0);
     let pointerOverControls = $state(false);
     let shell = $state<HTMLElement | null>(null);
     let recordSaved = $state<boolean | null>(null);
@@ -83,8 +88,15 @@
     // the second one after that says the panel is there to be seen.
     $effect(() => {
         if (view !== 'panel' || !shell || !openPanel) return;
+        const opened = opening;
         void overlayPanelDrawn({ panel: openPanel, width: shell.offsetWidth, height: shell.offsetHeight })
-            .then(() => requestAnimationFrame(() => requestAnimationFrame(() => void overlayPanelPainted())));
+            .then((shown: PanelShown | null) => {
+                if (!shown) return;
+                below = shown.below;
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    void overlayPanelPainted(shown.generation).finally(() => seen = opened);
+                }));
+            });
     });
 
     // The window is sized to the content, so every change in it is reported.
@@ -167,6 +179,8 @@
         class="overlay-chrome-shell"
         class:revealed={view === 'panel' || pointerOverControls || openPanel !== null || recordSaved !== null}
         class:closing={view === 'panel' && openPanel === null}
+        class:below
+        class:seen={seen === opening}
         data-view={view}
         bind:this={shell}
     >
