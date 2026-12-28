@@ -21,7 +21,7 @@
 
 前往[最新版本](https://github.com/Deanwfy/OverLingo/releases/latest)下载：
 
-- macOS 14.4 及以上：Apple Silicon 与 Intel 版 DMG
+- macOS 14.5 及以上：Apple Silicon 与 Intel 版 DMG
 - Windows 11：x64 与 ARM64 版 NSIS 和 MSI 安装包
 
 首次使用时，macOS 会请求系统音频录制权限；如果启用麦克风链路，还会请求麦克风权限。

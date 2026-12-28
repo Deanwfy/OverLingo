@@ -21,7 +21,7 @@ Captures system audio and the microphone and shows live two-way translated subti
 
 Download the [latest release](https://github.com/Deanwfy/OverLingo/releases/latest):
 
-- macOS 14.4+: Apple Silicon and Intel DMG
+- macOS 14.5+: Apple Silicon and Intel DMG
 - Windows 11: x64 and ARM64 NSIS and MSI installers
 
 On first use, macOS asks for system audio recording permission, and for microphone permission if you turn that route on.
