@@ -31,8 +31,9 @@ protect_breaking_commits = true
 commit_parsers = [
   { message = "^chore: release", skip = true },
   { message = "^chore\\(release\\)", skip = true },
-  # A fix for a regression that never shipped, or work with nothing to show.
-  { footer = "^Changelog: skip", skip = true },
+  # A fix for a regression that never shipped, or work with nothing to show. Written
+  # "Changelog: skip"; git-cliff tests the footer as token+separator+value: "Changelog:skip".
+  { footer = "^Changelog:\\s*skip$", skip = true },
   # No observable change by definition.
   { message = "^refactor", skip = true },
   { message = "^feat", group = "<!-- 0 -->Features" },
