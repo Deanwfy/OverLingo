@@ -2,6 +2,19 @@
 
 All notable changes to OverLingo are documented in this file.
 
+## [1.5.0](https://github.com/Deanwfy/OverLingo/compare/v1.4.2...v1.5.0) - 2026-12-28
+
+### Features
+
+- Give the whole app a new look
+- Translate offline on macOS 26 and later
+
+### Bug Fixes
+
+- Keep the webview's right-click menu to text fields and selected text
+- Show a translation session whose connections all failed as paused, with stop and resume
+
+
 ## [1.4.2](https://github.com/Deanwfy/OverLingo/compare/v1.4.1...v1.4.2) - 2026-12-17
 
 ### Features
