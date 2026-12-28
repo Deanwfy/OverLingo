@@ -80,6 +80,20 @@ svg { flex: none; }
 /* First screen: the app icon at full size. Mint is what was heard, white is its subtitle. */
 .bar, .hero { background: var(--indigo); color: #fff; padding: 0 var(--gutter); }
 .bar { position: sticky; top: 0; z-index: 10; }
+/* The first screen starts under the bar, so the glass has indigo behind it at the top. */
+.hero { margin-top: calc(-1 * var(--nav)); padding-top: var(--nav); }
+/* Glass, toned so a light ground does not wash it out. The tint is measured, not --indigo:
+   with this alpha and these filters the bar over indigo comes out at --indigo. */
+@supports ((-webkit-backdrop-filter: none) or (backdrop-filter: none)) {
+    .bar {
+        background: rgb(63 87 209 / .78);
+        -webkit-backdrop-filter: contrast(.35) brightness(.75) saturate(3) blur(20px);
+        backdrop-filter: contrast(.35) brightness(.75) saturate(3) blur(20px);
+    }
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+    .bar { background: var(--indigo); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 .nav { height: var(--nav); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
 .nav nav { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
