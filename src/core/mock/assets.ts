@@ -1,6 +1,7 @@
 import type { AssetState, ControllerSnapshot, EngineAssets, RouteConfig } from '../../app/types';
 import { whole } from '../../app/packs';
 import { engineLanguages, supportsPair, translator } from '../translators.js';
+import { demoDelay } from './demo';
 
 const ENGINE = 'apple';
 const INSTALLED = ['en', 'zh'];
@@ -70,7 +71,7 @@ export function install(assets: EngineAssets, language: string, changed: () => v
             assets.status!.reserved.push(language);
         }
         changed();
-    }, 300);
+    }, demoDelay(300));
     installs.set(language, timer);
     changed();
 }
@@ -96,8 +97,8 @@ export function remove(assets: EngineAssets, language: string, changed: () => vo
             if (status.reserved.includes(language)) return;
             status.recognition[language] = 'downloadable';
             changed();
-        }, 4000);
-    }, 600);
+        }, demoDelay(4000));
+    }, demoDelay(600));
     changed();
 }
 
@@ -116,7 +117,7 @@ export function download(assets: EngineAssets, language: string, changed: () => 
             status.translation[language] = 'installed';
             for (const other of others) status.pairs.push([language, other], [other, language]);
             changed();
-        }, 2500);
-    }, 1200);
+        }, demoDelay(2500));
+    }, demoDelay(1200));
     changed();
 }

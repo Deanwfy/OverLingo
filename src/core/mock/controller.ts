@@ -17,6 +17,7 @@ import { translator } from '../translators.js';
 import { locale } from '../i18n.js';
 import { cancel, download, install, previewAssets, readyAssets, remove, routeNeeds } from './assets';
 import { announceRecord } from './chrome';
+import { demoAutostart, demoDelay, demoLayout, demoParams, demoScene, demoStart } from './demo';
 import { readyEngines } from './keys';
 import { saveSession } from './sessions';
 import { readJson, writeJson } from './storage';
@@ -40,25 +41,15 @@ let timers: number[] = [];
 export async function subscribeController(surface: Surface, handler: Handler) {
     subscribers.set(surface, handler);
     handler(structuredClone(snapshot()));
-    // `?autostart` lets scripts/record-demo.mjs open the overlay straight into the demo.
-    if (!autostarted && demoParams().has('autostart')) {
+    if (!autostarted && demoAutostart()) {
         autostarted = true;
         setTranslation('start');
     }
     return () => subscribers.delete(surface);
 }
 
-const demoParams = () => new URLSearchParams(location.search);
-// `?scene=video` plays a single-route scene; anything else is the two-way meeting.
-const demoScene = () => (demoParams().get('scene') === 'video' ? 'video' : 'meeting');
-// `?layout=merged` shows both routes on one timeline for this load only.
-const demoLayout = () => (demoParams().get('layout') === 'merged' ? 'merged' : null);
 // `?fail=system` fails that route once the demo is running, with a message long enough to wrap.
 const demoFailure = () => demoParams().get('fail');
-// `?at=2026-03-12T10:05` starts the session then instead of now, so a recording dates the same.
-const demoStart = () => new Date(demoParams().get('at') ?? Date.now());
-// `?speed=0.25` slows the demo so every frame can be captured; timing is scaled back on encode.
-const demoSpeed = () => Number(demoParams().get('speed')) || 1;
 let autostarted = false;
 
 // `?packs=apple:ja,fr` lands on the services page as the route card's link does.
@@ -194,7 +185,7 @@ function snapshot(): PreviewState {
     });
     if (demoScene() === 'video') config.routes.microphone.enabled = false;
     config.overlay.layout = demoLayout() ?? config.overlay.layout;
-    const demo = demoParams().has('autostart');
+    const demo = demoAutostart();
     const assets = previewAssets();
     controllerState = {
         locale: resolved(config.locale),
@@ -235,7 +226,7 @@ function setTranslation(command: Command) {
         state.translationState = command === 'pause' ? 'paused' : 'stopped';
         if (command === 'stop') {
             if (Object.values(state.routes).some(route => route.turns.length > 0)) announceRecord(true);
-            saveSession(state, demoParams().has('autostart') ? SCENE_TITLES[demoScene()] : null);
+            saveSession(state, demoAutostart() ? sceneTitle(state) : null);
             for (const route of Object.values(state.routes)) {
                 route.turns = [];
                 route.draft = { original: '', translation: '' };
@@ -288,7 +279,11 @@ function setTranslation(command: Command) {
 }
 
 // Sessions the demo saves get a name instead of the timestamp the app would use.
-const SCENE_TITLES = { meeting: 'Launch timeline sync', video: 'Lip-sync video' };
+const SCENE_TITLES = {
+    meeting: { en: 'Launch timeline sync', zh: '发布时间线同步' },
+    video: { en: 'Launch event', zh: '新品发布会' },
+};
+const sceneTitle = (state: PreviewState) => SCENE_TITLES[demoScene()][state.locale === 'zh-Hans' ? 'zh' : 'en'];
 
 // Each route picks its original from its source language and its translation from its target.
 const DEMO_SCENES: Record<'meeting' | 'video', Array<[RouteId, Record<string, string>]>> = {
@@ -319,15 +314,19 @@ const DEMO_SCENES: Record<'meeting' | 'video', Array<[RouteId, Record<string, st
             zh: '好，那先定下日期，字体的事周三再看。',
         }],
     ],
-    // A video with no subtitles, system audio only.
+    // A video with no subtitles, system audio only: the opening of a launch event.
     video: [
         ['system', {
-            en: "You've probably seen this online: why does it always feel like the voice doesn't match the mouth when someone on screen is talking?",
-            zh: '在互联网上你应该多多少少看过这样的，为什么总感觉屏幕里这个人说话的时候他的声音和嘴对不上？',
+            en: 'Good morning, everyone. Thanks for coming.',
+            zh: '大家早上好，感谢各位到场。',
         }],
         ['system', {
-            en: 'Everyone has wondered about this. So in this video we looked into it properly.',
-            zh: '所有人都有这个疑惑。所以这个视频我们认真地调研了一下。',
+            en: 'Today I want to show you three new features.',
+            zh: '今天给大家介绍三个新功能。',
+        }],
+        ['system', {
+            en: "Let's start with the one you asked for the most.",
+            zh: '先从大家呼声最高的那个说起。',
         }],
     ],
 };
@@ -344,7 +343,7 @@ async function playDemo(state: PreviewState) {
     const started = Date.parse(state.startedAt ?? '');
     let clock = 0;
     const wait = async (ms: number) => {
-        await new Promise(resolve => timers.push(setTimeout(resolve, ms / demoSpeed())));
+        await new Promise(resolve => timers.push(setTimeout(resolve, demoDelay(ms))));
         clock += ms;
     };
     await wait(1500);

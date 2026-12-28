@@ -1,282 +1,292 @@
-/* Tokens mirror src/styles/app.css so the site and the app read as one thing. */
+/* Tokens mirror src/styles/tokens.css so the site and the app read as one thing. */
 :root {
-    --background: #f5f5f7;
-    --border: rgba(0, 0, 0, .1);
-    --text: #1d1d1f;
-    --secondary-text: #65656a;
-    --tertiary-text: #929298;
-    --accent: #4969df;
-    --accent-hover: #3d5fd8;
-    --shot-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 12px 40px rgba(0, 0, 0, .1);
-    --wallpaper:
-        radial-gradient(55% 60% at 12% 0%, rgba(73, 105, 223, .16), transparent 70%),
-        radial-gradient(45% 50% at 90% 20%, rgba(35, 138, 89, .1), transparent 70%),
-        linear-gradient(180deg, #eceef5 0%, #e4e7f0 100%);
-    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: light dark;
+    /* The icon's own colours, the same in both schemes. */
+    --indigo: #4056c9;
+    --indigo-deep: #2c3a9e;
+    --indigo-soft: #c3caf8;
+    --mint: #86e4b0;
+    --mint-ink: #24418f;
+    --paper: #f7f8ff;
+    --ink: #1a1d3a;
+    --ground: #f4f5fb;
+    --surface: #fff;
+    --tile: #f4f5fb;
+    --tray: #e3e6f5;
+    --line: var(--indigo-soft);
+    --text: var(--ink);
+    --secondary-text: #555a78;
+    --numeral: var(--indigo);
+    --bubble: #fff;
+    --bubble-ink: var(--ink);
+    --night: var(--ink);
+    --nav: 64px;
+    --gutter: clamp(16px, 4.4vw, 64px);
+    --section: clamp(56px, 7vw, 104px);
+    --gap: clamp(28px, 3.4vw, 48px);
+    /* Where the white bubble starts; the sentence under it lines up with it on wide screens. */
+    --indent: clamp(0px, calc(6.1vw - 24px), 64px);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --background: #1d1e22;
-        --border: rgba(255, 255, 255, .1);
+        --ground: #1b1c20;
+        --surface: #27282d;
+        --tile: #303137;
+        --tray: #35363c;
+        --line: var(--indigo);
         --text: #f1f1f3;
-        --secondary-text: #aaaab0;
-        --tertiary-text: #777880;
-        --accent: #7189ef;
-        --accent-hover: #8298f5;
-        --shot-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 40px rgba(0, 0, 0, .45);
-        --wallpaper:
-            radial-gradient(55% 60% at 12% 0%, rgba(113, 137, 239, .2), transparent 70%),
-            radial-gradient(45% 50% at 90% 20%, rgba(85, 191, 136, .1), transparent 70%),
-            linear-gradient(180deg, #24262d 0%, #1b1c21 100%);
+        --secondary-text: #b4b5bc;
+        --numeral: var(--indigo-soft);
+        --bubble: #f1f1f3;
+        --bubble-ink: #1b1c20;
+        --night: #111216;
     }
 }
 
 * { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+/* The padding keeps what a link jumps to clear of the bar. */
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: var(--nav); }
 
 body {
     margin: 0;
-    background: var(--background);
+    background: var(--ground);
     color: var(--text);
     font-family: var(--font);
     font-size: 17px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
 }
 
-a { color: var(--accent); text-decoration: none; }
-a:hover { color: var(--accent-hover); text-decoration: underline; }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1, h2, h3, p { text-wrap: pretty; }
+ul, ol { padding: 0; list-style: none; }
+svg { flex: none; }
+.sprite { display: none; }
 
-img { max-width: 100%; height: auto; display: block; }
+/* Language switching: each block carries both languages, the other one is hidden. */
+[data-lang="en"] .t > [lang="zh-Hans"], [data-lang="zh"] .t > [lang="en"] { display: none; }
 
-/* Language switching: each block carries both languages, only the active one shows. */
-.t > [lang], .sub > [lang] { display: none; }
-[data-lang="en"] .t > [lang="en"], [data-lang="en"] .sub > [lang="en"],
-[data-lang="zh"] .t > [lang="zh-Hans"], [data-lang="zh"] .sub > [lang="zh-Hans"] { display: inline; }
-.sub { margin: 0; font-weight: 600; }
+.wrap { max-width: 1312px; margin-inline: auto; }
+/* Read out, not shown: the first screen's bubble already says it. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tag { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 
-/* Layout */
-.nav, main, footer {
-    width: min(100% - 48px, 1040px);
-    margin-inline: auto;
+/* First screen: the app icon at full size. Mint is what was heard, white is its subtitle. */
+.bar, .hero { background: var(--indigo); color: #fff; padding: 0 var(--gutter); }
+.bar { position: sticky; top: 0; z-index: 10; }
+.nav { height: var(--nav); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+.nav nav { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.nav nav > a, .lang-toggle { padding: 12px 14px; }
+.lang-toggle { font: inherit; color: var(--indigo-soft); background: none; border: 0; cursor: pointer; }
+[data-lang="en"] .lang-toggle [data-pick="en"], [data-lang="zh"] .lang-toggle [data-pick="zh"] { color: #fff; }
+.nav nav > .get { margin-left: 8px; height: 44px; padding: 0 20px; border-radius: 999px; background: #fff; color: var(--indigo); display: flex; align-items: center; }
+
+.first { padding: clamp(12px, 2.2vw, 32px) 0 clamp(36px, 3.6vw, 52px); }
+.hero-heard, .hero-subtitle { border-radius: clamp(32px, 3.9vw, 56px); display: flex; flex-direction: column; }
+.hero-heard {
+    width: min(800px, 88%);
+    background: var(--mint);
+    color: var(--mint-ink);
+    /* The bottom padding is the part the subtitle bubble covers. */
+    padding: clamp(22px, 2.2vw, 32px) clamp(24px, 2.8vw, 40px) clamp(72px, 8vw, 116px);
+    gap: clamp(8px, 1vw, 14px);
 }
-
-.nav { display: flex; justify-content: flex-end; padding: 20px 0; }
-.nav nav { display: flex; align-items: center; gap: 18px; }
-.nav .github { display: flex; color: var(--secondary-text); }
-.nav .github:hover { color: var(--text); }
-
-.lang-toggle {
-    font: inherit;
-    font-size: 13px;
-    font-family: var(--mono);
-    color: var(--secondary-text);
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 4px 10px;
-    cursor: pointer;
+.hero .tag { font-size: 15px; }
+.hero-heard .line { font-size: clamp(min(20px, 5.4vw), 2.6vw, 38px); line-height: 1.15; font-weight: 600; min-height: 1.15em; }
+.hero-subtitle {
+    max-width: 900px;
+    margin: calc(-1 * clamp(52px, 5.6vw, 80px)) 0 0 clamp(28px, calc(11vw - 14px), 144px);
+    background: var(--paper);
+    color: var(--ink);
+    padding: clamp(24px, 2.8vw, 40px) clamp(24px, 3.4vw, 48px);
+    gap: 10px;
 }
-.lang-toggle .sep { margin: 0 4px; color: var(--tertiary-text); }
-.lang-toggle [data-pick] { opacity: .5; }
-[data-lang="en"] .lang-toggle [data-pick="en"],
-[data-lang="zh"] .lang-toggle [data-pick="zh"] { opacity: 1; color: var(--text); }
+.hero-subtitle .tag { color: var(--indigo); }
+.hero-subtitle .big { font-size: clamp(min(44px, 12.5vw), 5.9vw, 84px); line-height: 1.06; font-weight: 700; letter-spacing: -.02em; }
+[data-lang="en"] .hero-subtitle .big { font-size: clamp(min(26px, 6.4vw), 5vw, 72px); }
+/* Two fixed lines, so the bubble keeps its height while a line is being typed. */
+.big > span { display: block; min-height: 1.06em; }
 
-/* Top: nav and headline on a patch of desktop. The overlay recording that follows has a
-   transparent background and is pulled up by --hang, so it floats half on the wallpaper
-   and half over the page. */
-.top { --hang: clamp(110px, 17vw, 220px); background: var(--wallpaper); padding-bottom: var(--hang); }
-.hero {
-    width: min(100% - 48px, 960px);
-    margin-inline: auto;
-    padding: 72px 0 8px;
-    text-align: center;
-}
-.hero h1 {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 18px;
-    margin: 0;
-    font-size: clamp(34px, 5vw, 48px);
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -.02em;
-}
-.hero h1 img { width: clamp(72px, 9vw, 96px); height: auto; filter: drop-shadow(0 8px 20px rgba(36, 55, 143, .25)); }
-.lead {
-    font-size: clamp(17px, 2vw, 21px);
-    color: var(--secondary-text);
-    max-width: 52ch;
-    margin: 16px auto 30px;
-}
+.pitch { margin-top: clamp(32px, 4vw, 56px); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 24px; }
+.meta { font-size: 14px; color: var(--indigo-soft); }
 
-/* Above the video, whose transparent margin hangs up over this row. */
-.download { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.download .primary {
-    display: inline-flex;
-    align-items: baseline;
-    gap: .4em;
-    padding: 13px 22px;
-    border-radius: 12px;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    font-size: 17px;
-    transition: background .15s;
-}
-.download .primary:hover { background: var(--accent-hover); text-decoration: none; }
-.download .primary #dl-primary-label { font-weight: 500; opacity: .85; }
-
-/* Other platforms: a small menu, so the one button stays the only big thing */
+.download { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.download .primary, .others summary { min-height: 60px; border-radius: 999px; display: flex; align-items: center; font-size: 18px; transition: filter .15s; }
+.download .primary { gap: 10px; padding: 12px 32px; background: #fff; color: var(--ink); font-weight: 700; }
+.download .primary .label { font-weight: 500; }
 .others { position: relative; }
-.others summary { list-style: none; cursor: pointer; color: var(--secondary-text); }
-.others summary:hover { color: var(--text); }
+.others summary { list-style: none; cursor: pointer; padding: 12px 28px; background: var(--indigo-deep); color: #fff; font-weight: 600; }
 .others summary::-webkit-details-marker { display: none; }
-.others summary::after { content: " ▾"; font-size: 12px; }
-.others[open] summary { color: var(--text); }
+.download .primary:hover, .others summary:hover, .nav .get:hover { filter: brightness(.94); }
 .others-list {
     position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 2;
-    min-width: 200px;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 5;
+    min-width: 220px;
     padding: 6px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--background);
-    box-shadow: var(--shot-shadow);
-    text-align: left;
-}
-.others-list a {
-    display: block;
-    padding: 8px 12px;
-    border-radius: 8px;
+    border-radius: 16px;
+    background: var(--surface);
     color: var(--text);
-    font-size: 15px;
-    white-space: nowrap;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .3);
 }
-.others-list a:hover { background: rgba(127, 127, 127, .12); text-decoration: none; }
-.others-list a small { color: var(--tertiary-text); margin-left: 6px; }
+.others-list a { display: block; padding: 8px 12px; border-radius: 8px; font-size: 15px; white-space: nowrap; }
+.others-list a:hover { background: var(--tile); }
+.others-list a small { color: var(--secondary-text); margin-left: 6px; }
 
-.meta { font-size: 13px; line-height: 1.8; color: var(--tertiary-text); font-family: var(--mono); text-align: center; }
-.meta > div { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0; }
-.meta #dl-version:not(:empty) + .others summary::before { content: "·"; margin-right: 8px; }
-
-/* The recording keeps a little transparent margin plus the shadow below the panel; the
-   negative margins swallow that so the panel sits close to the button and the first section. */
-.demo {
-    width: min(100% - 24px, 1040px);
-    margin: calc(-1 * clamp(110px, 17vw, 220px) - 0.3vw) auto -6.3vw;
-    position: relative;
-    z-index: 1;
+/* A section: its name heard in another language, the subtitle that names it, one sentence, and a recording. */
+.part { position: relative; overflow: hidden; padding: var(--section) var(--gutter); }
+.part > .wrap { position: relative; }
+/* The icon's subtitle bars, running off the edge beside a section's name: --dir is the
+   side they come from, --out how far they still are from their place. */
+.lines { --bar: clamp(16px, 2.3vw, 34px); --dir: 1; --out: 0; }
+.lines::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--section) + var(--bar) * .6);
+    left: 66vw;
+    width: 60vw;
+    height: var(--bar);
+    border-radius: 999px;
+    background: var(--line);
+    transform: translateX(calc(var(--dir) * var(--out) * 36vw));
+    /* The other two bars are copies, shifted along to differ in length. */
+    box-shadow:
+        calc(var(--dir) * (10vw + var(--out) * 12vw)) calc(var(--bar) * 1.7) 0 var(--mint),
+        calc(var(--dir) * (var(--out) * 26vw - 6vw)) calc(var(--bar) * 3.4) 0 var(--tray);
 }
-.demo { pointer-events: none; }
-.demo video { display: block; width: 100%; height: auto; }
-.demo video[controls] { pointer-events: auto; }
-main { padding-top: 0; }
-
-/* Section headings */
-main h2 { font-size: 28px; line-height: 1.2; letter-spacing: -.015em; }
-main h3 { font-size: 19px; line-height: 1.3; letter-spacing: -.01em; }
-main section p { color: var(--secondary-text); font-size: 16px; }
-
-.shot { margin: 0; }
-/* The screenshots are window captures with their own shadow and rounded corners. They
-   come in different shapes, so each sits centred in the same 1.9:1 box. */
-.shot { aspect-ratio: 1.9 / 1; display: flex; align-items: center; justify-content: center; }
-.shot img { width: 100%; height: 100%; object-fit: contain; }
-
-/* Three steps: real sequence, so the numbers mean something. Unlike the feature rows,
-   each step is a full-width screenshot under a one-line header. The faint band ties the
-   section back to the wallpaper up top. */
-.how {
-    padding: 64px 0 72px;
-    margin-top: 64px;
-    border-image: linear-gradient(color-mix(in srgb, var(--accent) 4.5%, transparent), color-mix(in srgb, var(--accent) 4.5%, transparent)) fill 0 // 0 100vw;
+.ask { display: flex; flex-direction: column; align-items: flex-start; }
+.ask .heard {
+    max-width: 86%;
+    border-radius: clamp(24px, 3vw, 40px);
+    background: var(--mint);
+    color: var(--mint-ink);
+    padding: clamp(16px, 1.8vw, 24px) clamp(20px, 2.6vw, 36px) clamp(44px, 4.6vw, 64px);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
-.how ol { list-style: none; counter-reset: step; margin: 28px 0 0; padding: 0; display: grid; gap: 40px; }
-.how li { counter-increment: step; }
-.how li > div { margin-bottom: 22px; }
-.how h3 { font-size: 22px; }
-.how h3::before {
-    content: counter(step);
-    display: inline-grid;
-    place-items: center;
-    width: 1.6em;
-    height: 1.6em;
-    margin-right: .5em;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
-    font-size: .7em;
-    font-weight: 600;
-    vertical-align: .15em;
-}
-.how p { margin: 8px 0 0; }
-.how .shot { aspect-ratio: auto; }
-.how .shot img { width: auto; max-width: 100%; height: auto; max-height: 540px; }
-
-/* Screenshot rows */
-.rows { padding: 48px 0 8px; display: grid; gap: 40px; }
-.row {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    gap: 32px;
-    align-items: center;
-}
-.row:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-.row:nth-child(even) .shot { order: 1; }
-.row h2 { font-size: 24px; }
-.row p { margin: 10px 0 0; }
-
-.facts { padding: 56px 0 8px; }
-.facts p { margin: 0; font-size: 17px; color: var(--text); }
-
-/* FAQ */
-.faq { padding: 64px 0 32px; }
-.faq dl {
-    margin: 28px 0 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 32px 48px;
-}
-.faq dt { font-weight: 600; font-size: 17px; }
-.faq dd { margin: 6px 0 0; color: var(--secondary-text); font-size: 16px; }
-
-footer {
-    padding: 40px 0 56px;
-    border-top: 1px solid var(--border);
-    margin-top: 32px;
-    font-size: 14px;
-    color: var(--tertiary-text);
-}
-footer p { margin: 0 0 8px; }
-footer a { color: var(--secondary-text); }
-
-.reveal { opacity: 0; transform: translateY(12px); transition: opacity .45s ease-out, transform .45s ease-out; }
-.reveal.shown { opacity: 1; transform: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-    .hero h1, .lead, .download { animation: rise .6s ease-out both; }
-    .lead { animation-delay: .08s; }
-    .download { animation-delay: .16s; }
-    @keyframes rise {
-        from { opacity: 0; transform: translateY(6px); }
-        to { opacity: 1; transform: none; }
-    }
+.ask .line { font-size: clamp(18px, 2vw, 28px); line-height: 1.25; font-weight: 600; }
+.ask h2 {
+    margin: calc(-1 * clamp(28px, 2.8vw, 40px)) 0 0 clamp(16px, 4.4vw, 64px);
+    border-radius: clamp(28px, 3.4vw, 48px);
+    background: var(--bubble);
+    color: var(--bubble-ink);
+    padding: clamp(18px, 2.1vw, 28px) clamp(24px, 2.8vw, 40px);
+    font-size: clamp(30px, 3.9vw, 56px);
+    line-height: 1.12;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    text-wrap: balance;
 }
 
-@media (max-width: 640px) {
-    .nav, main, footer { width: min(100% - 32px, 960px); }
-    .hero { padding-top: 32px; }
-    main { padding-top: 16px; }
-    .row, .row:nth-child(even) { grid-template-columns: 1fr; gap: 18px; }
-    .row:nth-child(even) .shot { order: 0; }
-    .demo { margin: calc(-1 * clamp(110px, 17vw, 220px) + 4.5vw) auto -9.9vw; }
+.talk { display: flex; flex-direction: column; gap: clamp(20px, 2.4vw, 32px); }
+.detail { margin-left: var(--indent); max-width: 30em; font-size: clamp(17px, 1.6vw, 22px); line-height: 1.6; }
+.detail a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* The recordings come from the app's own preview (scripts/record-demo.mjs). */
+.clip { display: block; width: 100%; height: auto; }
+.clip:not([controls]) { pointer-events: none; }
+/* A window on a desk, the subtitle box over it: the picture fills the width. */
+.desk { margin-top: var(--gap); border-radius: 16px; background: var(--indigo); }
+/* The app's main window, square in the recording, on a block of colour: nothing is outlined. */
+.tray { --pad: clamp(10px, 3.4vw, 48px); position: relative; isolation: isolate; padding: var(--pad); }
+.tray::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 16px; background: var(--indigo); }
+.tray.soft::before { background: var(--indigo-soft); }
+.tray.mint::before { background: var(--mint); }
+.window { border-radius: clamp(6px, .9vw, 12px); background: #f4f5fb; }
+
+/* Words, then the window; on wide screens they sit side by side. */
+.beside { display: flex; flex-direction: column; gap: clamp(28px, 4vw, 64px); }
+
+.night { background: var(--night); color: #fff; }
+/* On a dark ground the subtitle bubble is the icon's own white. */
+.night, .closing { --bubble: var(--paper); --bubble-ink: var(--ink); }
+
+.steps { margin: var(--gap) 0 0 var(--indent); counter-reset: step; display: flex; flex-wrap: wrap; gap: 12px; }
+.steps li { counter-increment: step; flex: 1 1 240px; border-radius: 16px; background: var(--surface); padding: clamp(22px, 2.2vw, 32px); display: flex; flex-direction: column; gap: 10px; }
+.steps li::before { content: counter(step); font-size: clamp(56px, 5.6vw, 80px); line-height: 1; font-weight: 700; color: var(--numeral); }
+.steps h3 { font-size: 22px; line-height: 1.3; }
+.steps p { font-size: 16px; line-height: 1.6; color: var(--secondary-text); }
+/* The three cards deepen towards the last step. */
+.steps li:nth-child(2) { background: var(--indigo-soft); color: var(--ink); }
+.steps li:nth-child(2)::before { color: var(--indigo-deep); }
+.steps li:nth-child(2) p { color: #3a3f66; }
+.steps li:nth-child(3) { background: var(--indigo); color: #fff; }
+.steps li:nth-child(3)::before { color: #fff; }
+.steps li:nth-child(3) p { color: #e9ecff; }
+
+.faq { padding: 0 var(--gutter) var(--section); }
+.faq .wrap { padding-left: var(--indent); }
+.faq h2 { font-size: clamp(24px, 2.2vw, 32px); line-height: 1.2; }
+.faq dl { margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px 48px; }
+.faq dt { font-size: 18px; line-height: 1.4; font-weight: 700; }
+.faq dd { margin-top: 8px; font-size: 16px; line-height: 1.6; color: var(--secondary-text); }
+
+/* The last question is the price, in the middle of the page. */
+.closing { background: var(--indigo); color: #fff; padding: var(--section) var(--gutter) clamp(32px, 3.4vw, 48px); }
+.closing .ask { width: fit-content; margin-inline: auto; }
+.offer { margin-top: clamp(20px, 2.4vw, 36px); display: flex; flex-direction: column; align-items: center; gap: clamp(20px, 2.2vw, 32px); text-align: center; }
+.free { font-size: clamp(72px, 12vw, 176px); line-height: 1; font-weight: 700; letter-spacing: -.03em; }
+.facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.facts li { height: 44px; padding: 0 18px; border-radius: 999px; background: var(--indigo-deep); font-size: 15px; font-weight: 600; display: flex; align-items: center; }
+.get-row { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.get-row .download { justify-content: center; }
+
+footer { margin-top: var(--section); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; font-size: 14px; color: var(--indigo-soft); }
+footer p:last-child { display: flex; gap: 20px; }
+footer .t a { text-decoration: underline; }
+footer a:hover { color: #fff; }
+
+/* site.js marks what rises into place as it enters the view. A section's name arrives
+   as it would in the app: its two bubbles in turn, heard first, then the subtitle. */
+.reveal:not(.ask), .ask.reveal > * { opacity: 0; transform: translateY(12px); transition: opacity .45s ease-out, transform .45s ease-out; }
+.ask.reveal > * { transform: translateY(12px) scale(.96); transform-origin: 0 100%; transition: opacity .35s ease-out, transform .5s cubic-bezier(.2, .9, .3, 1.15); }
+.ask.reveal > h2 { transition-delay: .22s; }
+.reveal.shown:not(.ask), .ask.shown > * { opacity: 1; transform: none; }
+.steps li:nth-child(2) { transition-delay: .1s; }
+.steps li:nth-child(3) { transition-delay: .2s; }
+/* The bars slide in from their edge with it. */
+.lines:has(.ask.reveal)::before { transition: transform .7s cubic-bezier(.2, .8, .2, 1), box-shadow .9s cubic-bezier(.2, .8, .2, 1); }
+.lines:has(.ask.reveal:not(.shown)) { --out: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+}
+
+/* Wide screens: the download buttons at the right of their row, words and window side by side. */
+@media (min-width: 1000px) {
+    .pitch { flex-wrap: nowrap; }
+    .pitch .download { flex: none; }
+    .pitch .others-list { left: auto; right: 0; }
+
+    .beside { flex-direction: row; align-items: center; justify-content: space-between; }
+    .beside > .talk { flex: 1 1 360px; min-width: 0; }
+    .beside > .show { flex: 1.6 1 440px; min-width: 0; max-width: 820px; }
+    .flip > .show { order: -1; }
+    /* The block of colour runs off the screen on the window's side. */
+    .tray { padding-right: 0; }
+    .tray::before { right: -50vw; }
+    .flip > .tray { padding-right: var(--pad); padding-left: 0; }
+    .flip > .tray::before { right: 0; left: -50vw; }
+
+    /* The second desk scene is introduced from the other side, so its bars come from the left. */
+    .talk.end { width: fit-content; margin-left: auto; }
+    .lines.from-left { --dir: -1; }
+    .lines.from-left::before { left: auto; right: 66vw; }
+}
+
+@media (max-width: 720px) {
+    .nav-link { display: none; }
+    /* Closer in: the subtitle box, which sits low in the middle, fills the width. */
+    .desk { aspect-ratio: 8 / 7; object-fit: cover; object-position: 50% 100%; }
+    /* Room for a heard line that wraps, so typing it does not move the page. */
+    .hero-heard .line { min-height: 2.3em; }
 }
